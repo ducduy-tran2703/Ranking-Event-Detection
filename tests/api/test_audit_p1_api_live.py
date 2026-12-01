@@ -98,4 +98,3 @@ def test_cai_dat_he_thong_crawler_tra_ngay_sai_khong_500(setup, pg_conn, monkeyp
     c = _login(app, pg_conn)
     c = TestClient(app, raise_server_exceptions=False, cookies=dict(c.cookies))
     assert c.get("/api/admin/system/settings").status_code == 200
-
