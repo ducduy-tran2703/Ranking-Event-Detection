@@ -165,3 +165,22 @@ def test_run_ghi_ten_su_kien(tmp_path):
     assert [(r["event_id"], r["nguon"], r["ten"]) for r in rows] == [
         ("E1", "model", "Bão số 5 đổ bộ Quảng Ninh"), ("E2", "title", "Giá vàng giảm mạnh")]
     assert st["nguon"] == {"model": 1, "title": 1} and st["n_generated"] == 1
+
+
+def test_mo_hinh_co_san_khi_du_tokenizer_va_config(tmp_path):
+    assert not P.model_available({**CFG, "model": str(tmp_path / "khong-co")})
+    (tmp_path / "m").mkdir()
+    (tmp_path / "m" / "config.json").write_text("{}", encoding="utf-8")
+    assert not P.model_available({**CFG, "model": str(tmp_path / "m")})          # thiếu tokenizer.json
+    (tmp_path / "m" / "tokenizer.json").write_text("{}", encoding="utf-8")
+    assert P.model_available({**CFG, "model": str(tmp_path / "m")})
+
+
+def test_thieu_mo_hinh_dung_tieu_de_bai_trung_tam_khong_ghi_dem(tmp_path):
+    jobs = [_job("E1", 1), _job("E2", 3)]
+    rows, st = P.fallback_names(jobs, CFG)
+    assert rows[0]["nguon"] == "title" and rows[0]["ten"] == "tiêu đề E1"
+    assert rows[1]["nguon"] == "medoid" and rows[1]["ly_do_fallback"] == P.NO_MODEL
+    assert rows[1]["ten"] == "Bão số 5 vào Quảng Ninh"                   # medoid đã bỏ tiền tố "Video:"
+    assert st["n_fallback"] == 1 and st["n_generated"] == 0
+    assert not list(tmp_path.iterdir())                                   # không đụng tới đệm tên mô hình

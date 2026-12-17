@@ -129,6 +129,30 @@ def title_name(title: str, max_syllables: int = 22) -> dict:
     return {"ten": shorten_v2(title, max_syllables), "nguon": "title", "ly_do_fallback": "rut_gon", "ten_mo_hinh": ""}
 
 
+NO_MODEL = "thieu_mo_hinh"
+
+
+def model_available(cfg: dict) -> bool:
+    """Thư mục mô hình có đủ file để nạp (tokenizer.json + config.json) — kiểm tra TRƯỚC khi nạp, không nạp thử."""
+    m = _path(cfg["model"])
+    return (m / "tokenizer.json").is_file() and (m / "config.json").is_file()
+
+
+def fallback_names(jobs: list[dict], cfg: dict) -> tuple[list[dict], dict]:
+    """Đặt tên khi THIẾU mô hình: cụm ≥ 2 bài → tiêu đề bài trung tâm rút gọn (như nhánh rơi về medoid của `postcheck`),
+    lý do `NO_MODEL`; cụm 1 bài → tiêu đề như thường. Không đọc, không ghi đệm: đệm chỉ chứa tên do mô hình sinh, nên khi có
+    lại mô hình, các tên dự phòng không bị dùng lại như tên mô hình."""
+    mx, version = int(cfg["max_syllables"]), cfg["naming_version"]
+    rows = []
+    for j in jobs:
+        r = title_name(j["title"], mx) if j["size"] < 2 else {
+            "ten": fix_decode(shorten_v2(j["medoid"], mx)), "nguon": "medoid", "ly_do_fallback": NO_MODEL,
+            "ten_mo_hinh": ""}
+        rows.append({"event_id": j["event_id"], **r, "so_am_tiet": len(r["ten"].split()), "naming_version": version})
+    n_multi = sum(j["size"] >= 2 for j in jobs)
+    return rows, {"n_events": len(rows), "n_multi": n_multi, "n_fallback": n_multi, "n_generated": 0}
+
+
 class Vit5Namer:
     """Bọc ViT5 đã fine-tune: danh sách đầu vào đã làm sạch → danh sách tên thô. Gọi `close()` để giải phóng RAM."""
 
