@@ -1,0 +1,66 @@
+method: p3
+label: DBSTREAM-inspired
+experimental: true
+paper_original:
+  news_story_max_age_hours: 240
+  news_post_merge_hours: 24
+  dbstream_intersection_factor_2d: 0.3
+adapted_default:
+  cycle_hours: 1
+  clustering_threshold: 0.4454
+  fading_factor: 0.0003
+  cleanup_interval: 1000
+  intersection_factor: 0.25
+  minimum_weight: 1.6
+  episode_assignment_threshold: 0.9
+  episode_min_average_cosine: 0.88
+  episode_macro_merge_threshold: 0.98
+  episode_macro_merge_min_overlap: 2
+  episode_min_articles: 2
+  post_merge_hours: 24
+  post_merge_threshold: 0.98
+  post_merge_max_gap_hours: 72
+  merge_min_average_cosine: 0.88
+  block_rows: 128
+tuning_candidates:
+  clustering_threshold:
+  - 0.62
+  - 0.72
+  - 0.82
+  fading_factor:
+  - 0.0001
+  - 0.0003
+  - 0.001
+  intersection_factor:
+  - 0.15
+  - 0.25
+  - 0.35
+  cleanup_interval:
+  - 500
+  - 1000
+  - 2000
+  minimum_weight:
+  - 1.6
+  - 2.0
+  - 3.0
+  episode_assignment_threshold:
+  - 0.7
+  - 0.74
+  - 0.78
+  episode_min_average_cosine:
+  - 0.68
+  - 0.72
+  - 0.76
+  episode_macro_merge_threshold:
+  - 0.82
+  - 0.84
+  - 0.87
+  post_merge_threshold:
+  - 0.79
+  - 0.83
+  - 0.87
+  merge_min_average_cosine:
+  - 0.68
+  - 0.72
+  - 0.76
+v2_note: tuananh_model; mọi ngưỡng cosine +0.16 so với adapted_default gốc (mức 0.9)

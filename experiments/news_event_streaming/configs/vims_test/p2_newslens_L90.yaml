@@ -1,0 +1,46 @@
+method: p2
+label: NewsLens-inspired
+experimental: true
+paper_original:
+  window_hours: 120
+  overlap_fraction: 0.5
+  common_tfidf_keywords: 4
+  interrupted_keyword_cosine: 0.8
+adapted_default:
+  window_hours: 120
+  cycle_hours: 60
+  edge_threshold: 0.9
+  top_k: 20
+  louvain_resolution: 1.0
+  minimum_community_articles: 2
+  merge_min_overlap: 2
+  merge_min_parent_fraction: 0.65
+  merge_min_community_fraction: 0.2
+  merge_centroid_threshold: 0.98
+  split_min_overlap: 2
+  interrupted_link_threshold: 0.98
+  block_rows: 128
+  random_seed: 42
+tuning_candidates:
+  edge_threshold:
+  - 0.68
+  - 0.74
+  - 0.8
+  top_k:
+  - 12
+  - 20
+  - 32
+  merge_centroid_threshold:
+  - 0.78
+  - 0.82
+  - 0.86
+  merge_min_parent_fraction:
+  - 0.55
+  - 0.65
+  - 0.75
+  interrupted_link_threshold:
+  - 0.8
+  - 0.84
+  - 0.88
+v2_note: VIMS test (cả 2 model); mọi ngưỡng cosine +0.16 so với adapted_default gốc
+  (mức 0.9)

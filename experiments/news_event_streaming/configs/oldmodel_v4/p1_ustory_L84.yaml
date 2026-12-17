@@ -1,0 +1,42 @@
+method: p1
+label: USTORY-inspired
+experimental: true
+paper_original:
+  window_hours: 168
+  cycle_hours: 24
+  thematic_keywords: 10
+  temperature: 2
+  minimum_seed_articles:
+    newsfeed: 8
+    wcep18: 18
+    wcep19: 18
+adapted_default:
+  window_hours: 168
+  cycle_hours: 24
+  assignment_threshold: 0.84
+  confidence_margin: 0.025
+  seed_threshold: 0.84
+  seed_novelty_threshold: 0.88
+  minimum_seed_articles: 3
+  seed_top_k: 20
+  block_rows: 128
+tuning_candidates:
+  assignment_threshold:
+  - 0.7
+  - 0.76
+  - 0.82
+  confidence_margin:
+  - 0.015
+  - 0.025
+  - 0.04
+  seed_threshold:
+  - 0.72
+  - 0.76
+  - 0.8
+  minimum_seed_articles:
+  - 2
+  - 3
+  - 5
+  - 8
+v2_note: data/models/bkai_ft_v1_s44 (model cũ); mọi ngưỡng cosine +0.08 so với adapted_default
+  gốc (mức 0.84)

@@ -1,0 +1,12 @@
+method: p0
+label: Agglo-48h (worker đang chạy trên dev)
+experimental: false
+source: src/eventrank/serving/worker.py (recluster + reconcile), configs/clustering.yaml, configs/pipeline.yaml
+adapted_default:
+  cycle_hours: 1
+  # Ngưỡng của mô hình cũ bkai_ft_v1_s44, chọn trên tập vàng 14/09 (configs/clustering.yaml). Mô hình khác → chọn lại.
+  threshold: 0.83
+  window_hours: 48
+  # Rỗng = không khoá sự kiện (mặc định của worker, configs/pipeline.yaml lock_min_size).
+  lock_min_size: null
+  min_lock_jaccard: 0.0

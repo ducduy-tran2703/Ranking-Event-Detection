@@ -1,0 +1,4 @@
+init_size: 10000
+inactivity_days: 7
+half_life_hours: 24
+checkpoint_interval: 24

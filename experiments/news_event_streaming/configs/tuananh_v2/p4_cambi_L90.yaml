@@ -1,0 +1,16 @@
+method: p4
+label: Cambi-inspired
+experimental: true
+paper_original:
+  tfidf_assignment_threshold: 0.35
+adapted_default:
+  cycle_hours: 1
+  assignment_threshold: 0.9
+tuning_candidates:
+  assignment_threshold:
+  - 0.65
+  - 0.7
+  - 0.72
+  - 0.78
+  - 0.84
+v2_note: tuananh_model; mọi ngưỡng cosine +0.18 so với adapted_default gốc (mức 0.9)

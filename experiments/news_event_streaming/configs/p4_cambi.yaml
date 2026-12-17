@@ -1,0 +1,11 @@
+method: p4
+label: Cambi-inspired
+experimental: true
+paper_original:
+  tfidf_assignment_threshold: 0.35
+adapted_default:
+  cycle_hours: 1
+  # Starting cut for the dense mean cosine; the paper tuned a sparse space.
+  assignment_threshold: 0.72
+tuning_candidates:
+  assignment_threshold: [0.65, 0.70, 0.72, 0.78, 0.84]
