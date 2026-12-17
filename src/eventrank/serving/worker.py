@@ -8,7 +8,11 @@ Mỗi vòng làm theo TRẠNG THÁI trong DB (không nhớ gì trong RAM), nên 
 - `recluster`: chỉ chạy khi có bài chưa thuộc sự kiện nào. Gom agglo (configs/clustering.yaml) trên cửa sổ quanh bài mới,
   rồi `reconcile` khớp cụm với sự kiện cũ để `event_id` ổn định (bookmark, theo dõi, thông báo trỏ vào nó).
 - `name`: sự kiện chưa có tên, vừa từ 1 lên ≥ 2 bài, hoặc lớn thêm ≥ `rename_growth` lần. Tên editor không bị đổi.
-- `trend`: tính lại các mốc giờ gần nhất (bài có thể đến muộn hơn giờ đăng, cụm có thể đổi).
+  Thiếu thư mục mô hình (configs/pipeline.yaml `naming.model`) → cụm ≥ 2 bài lấy tiêu đề bài trung tâm (lý do
+  `thieu_mo_hinh`, cảnh báo trong log) để bước `trend` vẫn chạy; có lại mô hình thì các tên đó được đặt lại.
+- `trend`: tính lại các mốc giờ gần nhất (bài có thể đến muộn hơn giờ đăng, cụm có thể đổi). Bật `promotion` trong
+  configs/pipeline.yaml → cùng transaction chạy luật nâng hạng (trending/promote.py) qua đúng các mốc đó, trạng thái đầu
+  đọc từ `promotion_marks` ở mốc ngay trước; bảng xu hướng của web chỉ còn sự kiện đã nâng (migration 011).
 
 Khác thiết kế mục 9.1:
 - KHÔNG có tầng "gán nhanh từng bài". Crawler chạy 30 phút một lần nên bài đến theo lô, gom lại cửa sổ chỉ mất vài giây → một
@@ -51,6 +55,7 @@ from eventrank.naming import predict as naming
 from eventrank.naming.dataset import _PREFIX
 from eventrank.serving import store as ES
 from eventrank.serving.db_import import _copy, write_embeddings
+from eventrank.trending import promote
 from eventrank.trending import score as trending
 
 log = logging.getLogger(__name__)
@@ -75,11 +80,15 @@ class WorkerConfig:
     trending: dict[str, Any]
     worker: dict[str, Any] = field(default_factory=lambda: dict(WORKER_DEFAULTS))
     hide_window: tuple[datetime, datetime] | None = None
+    promotion: dict[str, Any] | None = None          # None = tắt luật nâng hạng (bảng xu hướng = mọi ứng viên ≥ 2 bài)
 
     @property
     def versions(self) -> dict[str, str]:
-        return {"algo_version": self.cluster["algo_version"], "model_version": self.cluster["model_version"],
-                "naming_version": self.naming["naming_version"], "trend_version": self.trending["trend_version"]}
+        v = {"algo_version": self.cluster["algo_version"], "model_version": self.cluster["model_version"],
+             "naming_version": self.naming["naming_version"], "trend_version": self.trending["trend_version"]}
+        if self.promotion:
+            v["promotion_version"] = self.promotion["promotion_version"]
+        return v
 
 
 def load_config(path: str | Path = CONFIG) -> WorkerConfig:
@@ -91,7 +100,20 @@ def load_config(path: str | Path = CONFIG) -> WorkerConfig:
         raise WorkerError("EVENTS_HIDE_NAMES_WINDOW=off: worker không chạy khi tắt ẩn tên tập test")
     return WorkerConfig(cluster=clustering.load_config(ROOT / cluster_cfg), naming=naming.load_config(path),
                         trending=trending.load_config(path), worker={**WORKER_DEFAULTS, **(raw.get("worker") or {})},
-                        hide_window=ES.parse_hide_window(raw_window))
+                        hide_window=ES.parse_hide_window(raw_window), promotion=_promotion_config(raw.get("promotion")))
+
+
+def _promotion_config(raw: dict | None) -> dict[str, Any] | None:
+    """Mục `promotion`: tắt → None; bật mà thiếu `promotion_version` hay ngưỡng → dừng ngay lúc khởi động."""
+    if not raw or not raw.get("enabled"):
+        return None
+    if not str(raw.get("promotion_version") or "").strip():
+        raise WorkerError("promotion.enabled nhưng thiếu promotion_version (configs/pipeline.yaml)")
+    try:
+        promote.Rule.from_config(raw)
+    except ValueError as e:
+        raise WorkerError(f"cấu hình nâng hạng (configs/pipeline.yaml › promotion): {e}") from e
+    return dict(raw)
 
 
 @contextmanager
@@ -313,6 +335,11 @@ def _apply_merges(conn: psycopg.Connection, merges: dict[str, str]) -> None:
         conn.execute("UPDATE events SET status = 'merged', merged_into = %s, updated_at = now() WHERE event_id = %s",
                      (winner, loser))
         conn.execute("DELETE FROM trend_scores WHERE event_id = %s", (loser,))
+        # Sự kiện nhận kế thừa trạng thái nâng ở các mốc nó chưa có (như promotion_eval.streaming_rankings).
+        conn.execute("UPDATE promotion_marks p SET event_id = %s WHERE p.event_id = %s AND NOT EXISTS (SELECT 1 FROM "
+                     "promotion_marks o WHERE o.promotion_version = p.promotion_version AND o.t = p.t AND o.event_id = %s)",
+                     (winner, loser, winner))
+        conn.execute("DELETE FROM promotion_marks WHERE event_id = %s", (loser,))
         for table in ("event_bookmarks", "event_follows"):
             conn.execute(f"UPDATE {table} t SET event_id = %s WHERE t.event_id = %s AND NOT EXISTS "
                          f"(SELECT 1 FROM {table} o WHERE o.user_id = t.user_id AND o.event_id = %s)",
@@ -359,16 +386,20 @@ def _refresh(conn: psycopg.Connection, cfg: WorkerConfig, event_ids: set[str], n
 
 
 # ---------------------------------------------------------------------- đặt tên
-def _needs_name(conn: psycopg.Connection, growth: float) -> list[str]:
+def _needs_name(conn: psycopg.Connection, growth: float, retry_fallback: bool = False) -> list[str]:
+    """Sự kiện chưa có tên, hoặc đã lớn đủ `growth` lần; `retry_fallback` (đã có mô hình): thêm sự kiện mang tên dự phòng
+    lúc thiếu mô hình (`naming.NO_MODEL`) để đặt lại bằng mô hình."""
     return [r[0] for r in conn.execute(
         "SELECT e.event_id FROM events e LEFT JOIN event_names n ON n.event_id = e.event_id AND n.is_current "
         "WHERE e.status IN ('open', 'closed') AND (n.event_id IS NULL OR (n.source <> 'editor' AND NOT e.name_hidden "
-        "AND e.size >= 2 AND (n.size_at_naming < 2 OR e.size >= n.size_at_naming * %s)))", (growth,)).fetchall()]
+        "AND e.size >= 2 AND (n.size_at_naming < 2 OR e.size >= n.size_at_naming * %s "
+        "OR (%s AND n.checks->>'ly_do_fallback' = %s))))", (growth, retry_fallback, naming.NO_MODEL)).fetchall()]
 
 
 def name_events(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, generator=None,
                 logf: Callable[[str], None] = print) -> int:
-    event_ids = _needs_name(conn, cfg.worker["rename_growth"])
+    use_model = generator is not None or naming.model_available(cfg.naming)
+    event_ids = _needs_name(conn, cfg.worker["rename_growth"], retry_fallback=use_model)
     if not event_ids:
         return 0
     grouped: dict[str, list[tuple]] = {}
@@ -391,7 +422,14 @@ def name_events(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, gene
     with _step(conn, "name", cfg, now) as (_, stats):
         cache = naming._path(cfg.naming["cache_dir"]) / f"{cfg.naming['naming_version']}.jsonl"
         prepared = naming.prepare(jobs, cfg.naming)
-        rows, info = naming.name_jobs(prepared, cfg.naming, generator, cache, logf) if prepared else ([], {})
+        if not prepared:
+            rows, info = [], {}
+        elif use_model:
+            rows, info = naming.name_jobs(prepared, cfg.naming, generator, cache, logf)
+        else:                                  # thiếu mô hình không được chặn bước xu hướng phía sau
+            log.warning("thiếu mô hình đặt tên %s → cụm ≥ 2 bài dùng tiêu đề bài trung tâm, đặt lại khi có mô hình",
+                        cfg.naming["model"])
+            rows, info = naming.fallback_names(prepared, cfg.naming)
         src = {j["event_id"]: naming.src_hash(j["src"]) for j in prepared}
         with conn.transaction():
             for r in rows:
@@ -400,7 +438,8 @@ def name_events(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, gene
                             checks, False)
             for eid, title, _ in hidden:
                 _write_name(conn, eid, title, "medoid", None, None, {"an_ten": True}, True)
-        stats.update(n_named=len(rows), n_hidden=len(hidden), n_generated=info.get("n_generated", 0))
+        stats.update(n_named=len(rows), n_hidden=len(hidden), n_generated=info.get("n_generated", 0),
+                     n_fallback=info.get("n_fallback", 0))
     return len(rows) + len(hidden)
 
 
@@ -454,10 +493,14 @@ def update_trend(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, cha
         marks.append(t)
         t += HOUR
     window = timedelta(hours=tc["window_hours"])
+    pc = cfg.promotion
+    held = _promoted_before(conn, pc["promotion_version"], first) if pc else {}
+    # + bài của sự kiện đang được nâng: hết bài trong cửa sổ nhưng chưa bị hạ thì vẫn phải tính tiếp
     arts = [{"event_id": r[0], "ts": r[1].timestamp(), "source": r[2], "title": r[3]} for r in conn.execute(
         "SELECT ea.event_id, a.published_at, a.source, a.title FROM event_articles ea "
         "JOIN articles a ON a.article_id = ea.article_id JOIN events e ON e.event_id = ea.event_id "
-        "WHERE e.status IN ('open', 'closed') AND e.last_seen >= %s", (first - window,))]
+        "WHERE e.status IN ('open', 'closed') AND (e.last_seen >= %s OR e.event_id = ANY(%s))",
+        (first - window, list(held)))]
     if not arts:
         return 0
     with _step(conn, "trend", cfg, now) as (_, stats), conn.transaction():
@@ -474,13 +517,58 @@ def update_trend(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, cha
                   ((version, m, r["event_id"], r["score"], k, r["so_bai_den_t"], r["so_bai_3h"], r["so_bao"],
                     r["n_nguon_hd"], r["van_toc"]) for m, rows in scored.items() for k, r in enumerate(rows, 1)))
         affected |= {r["event_id"] for rows in scored.values() for r in rows}
-        _summarize_scores(conn, version, affected, float(tc["step_hours"]), int(tc["top_n_hours"]))
+        if pc:
+            stats["promotion"], touched = _promote(conn, pc, idx, marks, tc, b, held)
+            affected |= touched
+        _summarize_scores(conn, version, affected, float(tc["step_hours"]), int(tc["top_n_hours"]),
+                          pc["promotion_version"] if pc else None)
         stats.update(n_marks=len(marks), n_rows=n, n_events=len(affected))
     logf(f"xu hướng: {len(marks)} mốc tới {end.isoformat()[:16]}, {n} dòng điểm")
     return len(marks)
 
 
-def _summarize_scores(conn: psycopg.Connection, version: str, event_ids: set[str], step: float, top_n: int) -> None:
+def _promoted_before(conn: psycopg.Connection, promotion_version: str, first: datetime) -> dict[str, datetime]:
+    """Trạng thái đầu khi tính lại từ `first`: sự kiện (còn hiển thị) đang được nâng ở mốc ngay trước → promoted_since."""
+    return dict(conn.execute(
+        "SELECT p.event_id, p.promoted_since FROM promotion_marks p JOIN events e ON e.event_id = p.event_id "
+        "WHERE p.promotion_version = %s AND p.t = %s AND e.status IN ('open', 'closed')",
+        (promotion_version, first - HOUR)).fetchall())
+
+
+def _promote(conn: psycopg.Connection, pc: dict, idx: trending.EventIndex, marks: list[datetime], tc: dict,
+             b: list[float], held: dict[str, datetime]) -> tuple[dict[str, int], set[str]]:
+    """Luật nâng hạng qua `marks`, thay các dòng `promotion_marks` của những mốc đó. Giống hệt lúc chỉnh ngưỡng
+    (experiments/news_event_streaming/scripts/score_promotion.py): mọi cụm là ứng viên (`min_so_bai` = 1), sự kiện đã nâng
+    mà hết bài trong cửa sổ vẫn được giữ (điểm 0, đứng cuối) tới khi bị hạ. → (số liệu, sự kiện có dòng bị xoá/ghi)."""
+    version = pc["promotion_version"]
+    held = {e: s for e, s in held.items() if e in idx.ev}
+    rows = promote.series(idx, marks, {**tc, "min_so_bai": 1}, b, promote.Rule.from_config(pc), promoted=set(held))
+    since, out = dict(held), []
+    win = float(tc["window_hours"]) * 3600
+    for r in rows:
+        if r["event"] == "promote":
+            since[r["event_id"]] = r["t"]
+        if r["promoted"]:
+            f = idx.features(r["event_id"], r["t"].timestamp(), win, tc["dup_weight"])
+            out.append((version, r["t"], r["event_id"], r["rank"], r["score"], f["so_bai_den_t"], f["so_bai_3h"],
+                        f["so_bao"], f["n_nguon_hd"], r["van_toc"], since[r["event_id"]]))
+    touched = {r[0] for r in conn.execute(
+        "DELETE FROM promotion_marks WHERE promotion_version = %s AND t BETWEEN %s AND %s RETURNING event_id",
+        (version, marks[0], marks[-1]))} | {r[2] for r in out}
+    n = _copy(conn, "promotion_marks",
+              ["promotion_version", "t", "event_id", "rank", "score", "n_articles", "n_articles_3h", "n_sources",
+               "n_sources_eff", "velocity", "promoted_since"],
+              ["text", "timestamptz", "text", "int4", "float4", "int4", "int4", "int2", "float4", "float4", "timestamptz"],
+              out)
+    return {"n_rows": n, "n_promote": sum(r["event"] == "promote" for r in rows),
+            "n_demote": sum(r["event"] == "demote" for r in rows),
+            "n_promoted_end": sum(r["promoted"] for r in rows if r["t"] == marks[-1])}, touched
+
+
+def _summarize_scores(conn: psycopg.Connection, version: str, event_ids: set[str], step: float, top_n: int,
+                      promotion_version: str | None = None) -> None:
+    """Điểm cao nhất, tổng điểm (từ trend_scores: mọi ứng viên) và số giờ trong top-N — bật nâng hạng thì top-N là
+    bảng xu hướng web thấy (`promotion_marks.rank`), không phải thứ hạng trong mọi ứng viên."""
     ids = list(event_ids)
     conn.execute("UPDATE events SET peak_score = NULL, peak_at = NULL, total_score = NULL, top10_hours = NULL "
                  "WHERE event_id = ANY(%s)", (ids,))
@@ -492,6 +580,11 @@ def _summarize_scores(conn: psycopg.Connection, version: str, event_ids: set[str
         "UPDATE events e SET peak_score = s.peak, total_score = s.total * %s, top10_hours = s.top * %s, peak_at = p.t, "
         "trend_version = %s FROM s JOIN p USING (event_id) WHERE e.event_id = s.event_id",
         (top_n, version, ids, version, ids, step, step, version))
+    if promotion_version:
+        conn.execute(
+            "UPDATE events e SET top10_hours = %s * (SELECT count(*) FROM promotion_marks m WHERE m.event_id = e.event_id "
+            "AND m.promotion_version = %s AND m.rank <= %s) WHERE e.event_id = ANY(%s) AND e.top10_hours IS NOT NULL",
+            (step, promotion_version, top_n, ids))
 
 
 # ---------------------------------------------------------------------- vòng lặp

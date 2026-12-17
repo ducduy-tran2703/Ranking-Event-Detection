@@ -2,7 +2,8 @@
 
     EVENTS_BACKEND=db      API đọc DATABASE_URL lúc khởi động (mặc định `files`: thư mục data/runs/<run_id>/)
 
-Chỉ DỮ LIỆU đến từ DB: sự kiện (`events`), bài (`event_articles` ⋈ `articles`), top-K xu hướng mỗi mốc (`trend_scores`),
+Chỉ DỮ LIỆU đến từ DB: sự kiện (`events`), bài (`event_articles` ⋈ `articles`), top-K xu hướng mỗi mốc (`trend_scores`;
+worker bật luật nâng hạng → `promotion_marks`: chỉ sự kiện đã nâng, migration 011),
 cấu hình của run (`worker_runs.versions.manifest`, lần nạp `import` thành công gần nhất). MỌI logic truy vấn (lọc, sắp,
 mốc mặc định, chuỗi điểm trang chi tiết, thống kê) dùng chung `EventStore._index` → web trả đúng như bản đọc CSV. Đọc
 một lần lúc khởi động vào RAM (~20 nghìn sự kiện, vài giây) trong MỘT transaction REPEATABLE READ (thấy một trạng thái
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -29,8 +30,8 @@ import psycopg
 from eventrank.common import db
 from eventrank.serving import store as ES
 
-NO_DB_MESSAGE = ("Postgres chưa có sự kiện: áp migration (`make db-migrate`) rồi nạp một lần chạy pipeline "
-                 "(`make db-import-run`), sau đó khởi động lại API.")
+NO_DB_MESSAGE = ("Postgres chưa có sự kiện: áp migration (`make db-migrate`) rồi chạy worker (`make worker`) hoặc nạp "
+                 "một lần chạy pipeline (`make db-import-run`), sau đó khởi động lại API.")
 BACKENDS = ("files", "db")
 CHANGE_STEPS = ("import", "recluster", "name", "trend")   # bước làm đổi dữ liệu web hiển thị
 
@@ -55,8 +56,10 @@ class DbEventStore(ES.EventStore):
                 raise ES.RunNotFound(NO_DB_MESSAGE)
             row = conn.execute("SELECT run_id, finished_at, versions, stats FROM worker_runs WHERE step = 'import' "
                                "AND status = 'ok' ORDER BY run_id DESC LIMIT 1").fetchone()
-            if row is None or not conn.execute("SELECT EXISTS (SELECT 1 FROM events)").fetchone()[0]:
+            if not conn.execute("SELECT EXISTS (SELECT 1 FROM events)").fetchone()[0]:
                 raise ES.RunNotFound(NO_DB_MESSAGE)
+            if row is None:                              # DB dựng từ đầu chỉ bằng worker, chưa từng db_import
+                row = self._worker_row(conn)
             self.worker_run_id, self.imported_at, versions, stats = row
             manifest = versions.get("manifest")
             if not manifest:
@@ -71,6 +74,7 @@ class DbEventStore(ES.EventStore):
                 ES.log.warning("DB: cửa sổ ẩn tên tắt — tên đã ẩn lúc nạp vẫn ẩn (DB không lưu tên mô hình bị ẩn)")
             self._load_events(conn)
             article_rows = self._load_articles(conn)
+            self.promotion_version = self._promotion_version(conn)
             trend_rows = self._load_trend(conn, versions.get("trend_version") or manifest.get("versions", {})
                                           .get("trend_version"))
             self.data_version = self.current_version(conn)
@@ -79,6 +83,30 @@ class DbEventStore(ES.EventStore):
         self.load_seconds = round(time.perf_counter() - t0, 2)
 
     # ------------------------------------------------------------------ nạp
+    @staticmethod
+    def _worker_row(conn: psycopg.Connection) -> tuple:
+        """(run_id, finished_at, versions kèm manifest, stats) dựng từ lượt worker gần nhất làm đổi dữ liệu hiển thị.
+        Manifest = cấu hình đang dùng của worker (configs/pipeline.yaml: trending, export) + `versions` của lượt đó;
+        lưới mốc xu hướng = khoảng giờ thật có trong `trend_scores` của trend_version đó."""
+        import yaml
+
+        w = conn.execute("SELECT run_id, finished_at, versions FROM worker_runs WHERE status = 'ok' AND step = ANY(%s) "
+                         "ORDER BY run_id DESC LIMIT 1", (list(CHANGE_STEPS),)).fetchone()
+        if w is None:
+            raise ES.RunNotFound(NO_DB_MESSAGE)
+        run_id, finished_at, versions = w
+        raw = yaml.safe_load((ES.ROOT / "configs/pipeline.yaml").read_text(encoding="utf-8")) or {}
+        tcfg = {**ES.trending.DEFAULTS, **(raw.get("trending") or {})}
+        first, last = conn.execute("SELECT min(t), max(t) FROM trend_scores WHERE trend_version = %s",
+                                   (versions.get("trend_version"),)).fetchone()
+        steps = {}
+        if first is not None:
+            step = timedelta(hours=float(tcfg["step_hours"]))
+            steps["trend"] = {"start": _vn(first - step), "end": _vn(last)}
+        manifest = {"run_id": f"worker-{run_id}", "versions": dict(versions), "steps": steps,
+                    "config": {"trending": tcfg, "export": raw.get("export") or {}}}
+        return run_id, finished_at, {**versions, "manifest": manifest}, {}
+
     @classmethod
     def from_env(cls) -> DbEventStore:
         """DATABASE_URL + EVENTS_HIDE_NAMES_WINDOW (như bản đọc file)."""
@@ -128,13 +156,28 @@ class DbEventStore(ES.EventStore):
             self._url[aid] = url
         return rows
 
+    @staticmethod
+    def _promotion_version(conn: psycopg.Connection) -> str | None:
+        """Luật nâng hạng của lượt `trend` thành công gần nhất (None = worker tắt luật, hoặc DB chỉ có lần nạp run)."""
+        row = conn.execute("SELECT versions->>'promotion_version' FROM worker_runs WHERE step = 'trend' AND status = 'ok' "
+                           "ORDER BY run_id DESC LIMIT 1").fetchone()
+        return row[0] if row else None
+
     def _load_trend(self, conn: psycopg.Connection, trend_version: str | None) -> list[dict[str, Any]]:
-        """Top-K mỗi mốc, cùng cột xu_huong.csv. tuoi_gio = giờ từ bài đầu của sự kiện tới t (như trending.score)."""
+        """Top-K mỗi mốc, cùng cột xu_huong.csv. tuoi_gio = giờ từ bài đầu của sự kiện tới t (như trending.score).
+        Bật nâng hạng: chỉ sự kiện đã nâng, theo thứ hạng worker ghi (đánh số lại liền mạch nếu một sự kiện bị gộp mất dòng)."""
         top_k = int({**ES.trending.DEFAULTS, **(self.manifest.get("config", {}).get("trending") or {})}["top_k"])
+        if self.promotion_version:
+            query = ("SELECT t, hang, event_id, score, n_articles, n_articles_3h, n_sources, n_sources_eff, velocity FROM "
+                     "(SELECT *, row_number() OVER (PARTITION BY t ORDER BY rank, event_id) AS hang FROM promotion_marks "
+                     "WHERE promotion_version = %s) m WHERE hang <= %s ORDER BY t, hang")
+            params: tuple = (self.promotion_version, top_k)
+        else:
+            query = ("SELECT t, rank, event_id, score, n_articles, n_articles_3h, n_sources, n_sources_eff, velocity "
+                     "FROM trend_scores WHERE trend_version = %s AND rank <= %s ORDER BY t, rank")
+            params = (trend_version, top_k)
         out = []
-        for t, rank, eid, score, n, n3, n_src, n_eff, vel in conn.execute(
-                "SELECT t, rank, event_id, score, n_articles, n_articles_3h, n_sources, n_sources_eff, velocity "
-                "FROM trend_scores WHERE trend_version = %s AND rank <= %s ORDER BY t, rank", (trend_version, top_k)):
+        for t, rank, eid, score, n, n3, n_src, n_eff, vel in conn.execute(query, params):
             e = self.events.get(eid)
             out.append({"t": _vn(t), "hang": rank, "event_id": eid, "score": round(score, 6), "so_bai_den_t": n,
                         "so_bai_3h": n3, "so_bao": n_src, "n_nguon_hd": round(n_eff, 4), "van_toc": round(vel, 4),
@@ -157,6 +200,8 @@ class DbEventStore(ES.EventStore):
         info = super().run_info()
         at = _vn(self.imported_at)[:16].replace("T", " ")
         info["ghi_chu"] = [*info["ghi_chu"], f"Nguồn dữ liệu: Postgres (lần nạp #{self.worker_run_id}, {at})."]
+        if self.promotion_version:
+            info["ghi_chu"].append(f"Bảng xu hướng chỉ gồm sự kiện đã qua luật nâng hạng ({self.promotion_version}).")
         return info
 
     def get_event(self, event_id: str, urls=None) -> dict[str, Any] | None:

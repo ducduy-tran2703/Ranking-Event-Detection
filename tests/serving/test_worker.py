@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
+import yaml
 
 from eventrank.ingest import clock, sink
 from eventrank.ingest.contract import validate_article
@@ -313,3 +314,136 @@ def test_failed_step_is_recorded_and_retried(conn, cfg):
     assert cycle(conn, cfg)["assigned"] == 1
 
 
+
+
+def test_thieu_mo_hinh_dat_ten_van_tinh_xu_huong_roi_dat_lai_khi_co_mo_hinh(conn, cfg):
+    a1 = add(conn, 1, "Bão số 13 đổ bộ miền Trung", "tuoitre")
+    add(conn, 2, "Bão số 13 gây mưa lớn ở Huế", "thanhnien", 50)
+    W.run_cycle(conn, cfg, encoder=encoder, generator=None, logf=lambda _m: None)   # cfg.naming.model = "khong-co"
+    eid = event_of(conn, a1)
+    src, checks = conn.execute("SELECT source, checks FROM event_names WHERE event_id = %s AND is_current",
+                               (eid,)).fetchone()
+    assert src == "medoid" and checks["ly_do_fallback"] == W.naming.NO_MODEL
+    assert conn.execute("SELECT count(*) FROM trend_scores WHERE event_id = %s", (eid,)).fetchone()[0] > 0
+    assert conn.execute("SELECT count(*) FROM worker_runs WHERE status <> 'ok'").fetchone()[0] == 0
+    stats = conn.execute("SELECT stats FROM worker_runs WHERE step = 'name'").fetchone()[0]
+    assert stats["n_fallback"] == 1
+
+    clock.set_replay(conn, NOW + timedelta(minutes=5), 60)               # vẫn thiếu mô hình → không ghi lại tên
+    W.run_cycle(conn, cfg, encoder=encoder, generator=None, logf=lambda _m: None)
+    assert conn.execute("SELECT count(*) FROM event_names WHERE event_id = %s", (eid,)).fetchone()[0] == 1
+
+    clock.set_replay(conn, NOW + timedelta(minutes=10), 60)              # có mô hình → đặt lại tên ngay
+    cycle(conn, cfg)
+    assert conn.execute("SELECT display_name, name_source FROM events WHERE event_id = %s",
+                        (eid,)).fetchone() == ("Bão số 13 đổ bộ", "model")
+
+
+def test_db_moi_chi_co_worker_web_van_nap_duoc_su_kien_va_xu_huong(conn, cfg):
+    a1 = add(conn, 1, "Bão số 13 đổ bộ miền Trung", "tuoitre")
+    add(conn, 2, "Bão số 13 gây mưa lớn ở Huế", "thanhnien", 50)
+    cycle(conn, cfg)
+    assert conn.execute("SELECT count(*) FROM worker_runs WHERE step = 'import'").fetchone()[0] == 0
+    store = DbEventStore(conn, None)
+    eid = event_of(conn, a1)
+    assert eid in store.events and store.run_id.startswith("worker-")
+    assert any(r["event_id"] == eid for rows in store.trend.values() for r in rows)
+    assert store.manifest["versions"]["trend_version"] == "t2"
+    assert store.data_version == DbEventStore.current_version(conn)
+
+
+# ---------------------------------------------------------------------- nâng hạng (trending/promote.py)
+RULE = {"enabled": True, "promotion_version": "n1", "min_sources_eff": 2.0, "burst_min": 0.0, "score_up": 100.0,
+        "score_down": 50.0, "quiet_hours": 6.0}
+
+
+@pytest.fixture
+def pcfg(cfg):
+    cfg.promotion = dict(RULE)
+    return cfg
+
+
+def promoted_hours(conn, eid):
+    """Giờ VN của các mốc mà sự kiện đang được nâng."""
+    return [r[0].astimezone(W.ES.VN).hour for r in conn.execute(
+        "SELECT t FROM promotion_marks WHERE event_id = %s ORDER BY t", (eid,))]
+
+
+def test_bang_xu_huong_chi_gom_su_kien_da_nang_hang(conn, pcfg):
+    big = add(conn, 1, "Bão số 13 đổ bộ miền Trung", "tuoitre", 60)
+    add(conn, 2, "Bão số 13 gây mưa lớn ở Huế", "thanhnien", 50)
+    add(conn, 3, "Bão số 13 làm mất điện", "vnexpress", 45)
+    small = add(conn, 4, "Lạm phát tháng 10 tăng nhẹ", "vnexpress", 40)
+    add(conn, 5, "Lạm phát tháng 10 tăng nhẹ so với tháng 9", "vnexpress", 30)
+    cycle(conn, pcfg)
+    e_big, e_small = event_of(conn, big), event_of(conn, small)
+    # cả hai đều ≥ 2 bài nên vẫn có điểm xu hướng (đường điểm trang chi tiết, "nổi bật")…
+    assert {r[0] for r in conn.execute("SELECT DISTINCT event_id FROM trend_scores")} == {e_big, e_small}
+    # …nhưng chỉ sự kiện 3 báo qua luật nâng hạng (1 báo: nguồn hiệu dụng 1 < 2, điểm < score_up)
+    assert promoted_hours(conn, e_big) == [17] and promoted_hours(conn, e_small) == []
+    store = DbEventStore(conn, None)
+    board = [(r["event_id"], r["hang"]) for rows in store.trend.values() for r in rows]
+    assert board == [(e_big, 1)]
+    top = dict(conn.execute("SELECT event_id, top10_hours FROM events WHERE event_id = ANY(%s)",
+                            ([e_big, e_small],)).fetchall())
+    assert top == {e_big: 1, e_small: 0}
+    stats = conn.execute("SELECT stats FROM worker_runs WHERE step = 'trend'").fetchone()[0]
+    assert stats["promotion"]["n_promoted_end"] == 1 and stats["promotion"]["n_promote"] == 1
+
+
+def test_trang_thai_nang_giu_qua_cac_vong_roi_ha_khi_im_lang_du_lau(conn, pcfg):
+    big = add(conn, 1, "Bão số 13 đổ bộ miền Trung", "tuoitre", 60)       # 16:20, 16:30, 16:40 giờ VN
+    add(conn, 2, "Bão số 13 gây mưa lớn ở Huế", "thanhnien", 50)
+    add(conn, 3, "Bão số 13 làm mất điện", "vnexpress", 40)
+    cycle(conn, pcfg)
+    eid = event_of(conn, big)
+    clock.set_replay(conn, NOW + timedelta(hours=4), 60)                  # 21:20: hết bài trong cửa sổ 3 giờ từ 20:00
+    cycle(conn, pcfg)
+    assert promoted_hours(conn, eid) == [17, 18, 19, 20, 21]
+    # 01:20 hôm sau: vòng này chỉ tính lại từ 20:00 → trạng thái lúc 19:00 phải đọc từ DB. Sự kiện không còn là ứng viên
+    # nhưng vẫn được nâng tới khi im lặng đủ quiet_hours = 6 giờ (bài cuối 16:40 → hạ lúc 23:00).
+    clock.set_replay(conn, NOW + timedelta(hours=8), 60)
+    cycle(conn, pcfg)
+    assert promoted_hours(conn, eid) == [17, 18, 19, 20, 21, 22]
+    since = {r[0] for r in conn.execute("SELECT promoted_since FROM promotion_marks WHERE event_id = %s", (eid,))}
+    assert {s.astimezone(W.ES.VN).hour for s in since} == {17}
+    # web vẫn thấy sự kiện trên bảng ở các mốc đã hết bài trong cửa sổ (điểm 0), như danh sách đã chấm lúc chỉnh ngưỡng
+    rows = [r for rows in DbEventStore(conn, None).trend.values() for r in rows if r["event_id"] == eid]
+    assert len(rows) == 6 and sorted(r["so_bai_3h"] for r in rows)[:3] == [0, 0, 0]
+    assert all(r["hang"] == 1 and r["so_bao"] == 3 for r in rows)
+
+
+def test_su_kien_bi_gop_de_lai_trang_thai_nang_cho_su_kien_nhan(conn):
+    loser, winner = "E20261109-aaaaaaaa", "E20261109-bbbbbbbb"
+    for eid in (loser, winner):
+        conn.execute("INSERT INTO events (event_id, first_seen, last_seen, size, n_sources, display_name, name_source, "
+                     "algo_version, model_version) VALUES (%s, now(), now(), 1, 1, 'x', 'title', 'v1', 'm1')", (eid,))
+    t1, t2 = NOW - timedelta(hours=2), NOW - timedelta(hours=1)
+    for eid, t, since, rank in ((loser, t1, t1, 1), (loser, t2, t1, 2), (winner, t2, t2, 1)):
+        conn.execute("INSERT INTO promotion_marks (promotion_version, t, event_id, rank, score, n_articles, n_articles_3h, "
+                     "n_sources, n_sources_eff, velocity, promoted_since) VALUES ('n1', %s, %s, %s, 1, 1, 1, 1, 1, 1, %s)",
+                     (t, eid, rank, since))
+    W._apply_merges(conn, {loser: winner})
+    rows = conn.execute("SELECT t, event_id, promoted_since FROM promotion_marks ORDER BY t").fetchall()
+    assert rows == [(t1, winner, t1), (t2, winner, t2)]
+
+
+def _pipeline_yaml(tmp_path, promotion):
+    """configs/pipeline.yaml thật, chỉ thay mục `promotion`."""
+    raw = yaml.safe_load(W.CONFIG.read_text(encoding="utf-8"))
+    raw["promotion"] = promotion
+    p = tmp_path / "pipeline.yaml"
+    p.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    return p
+
+
+def test_bat_nang_hang_ma_thieu_nguong_thi_worker_khong_chay(tmp_path):
+    p = _pipeline_yaml(tmp_path, {"enabled": True, "promotion_version": "n1", "min_sources_eff": 2})
+    with pytest.raises(W.WorkerError, match="ngưỡng"):
+        W.load_config(p)
+
+
+def test_cau_hinh_nang_hang_vao_versions_cua_worker(tmp_path):
+    assert W.load_config(_pipeline_yaml(tmp_path, RULE)).versions["promotion_version"] == "n1"
+    off = W.load_config(_pipeline_yaml(tmp_path, {**RULE, "enabled": False}))
+    assert "promotion_version" not in off.versions and off.promotion is None

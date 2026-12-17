@@ -48,7 +48,8 @@ from eventrank.trending import score as trending
 
 CLOSED_AFTER = timedelta(hours=48)   # sự kiện không có bài mới quá 48h trước bài muộn nhất của run → closed
 MANIFEST_KEYS = ("run_id", "created_at", "versions", "config", "range", "steps", "git")
-EVENT_TABLES = ("trend_scores", "event_names", "event_assignment_log", "event_articles", "events")
+EVENT_TABLES = ("promotion_marks", "trend_scores", "event_names", "event_assignment_log", "event_articles",
+                "events")
 
 
 class RunImportError(RuntimeError):

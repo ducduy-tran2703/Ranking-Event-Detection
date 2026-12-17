@@ -44,6 +44,23 @@ trending:
   baseline_start: "2026-08-01"               # khoảng tính mức nền theo giờ trong ngày
   baseline_end: "2026-09-20"
 
+# Luật nâng cụm ứng viên thành SỰ KIỆN (src/eventrank/trending/promote.py), worker tính cùng bước `trend`: bảng xu hướng
+# của web chỉ còn sự kiện đã nâng (bảng promotion_marks, migration 011). enabled: false → bảng cũ (mọi cụm ≥ 2 bài).
+#   nâng khi (nguồn hiệu dụng ≥ min_sources_eff VÀ vận tốc ≥ burst_min) HOẶC điểm ≥ score_up
+#   hạ   khi điểm < score_down VÀ đã quiet_hours giờ không có bài mới
+promotion:
+  enabled: true
+  promotion_version: n1        # đổi ngưỡng → đổi tên (dòng của bản cũ trong promotion_marks giữ nguyên)
+  # Chọn 16/12/2026 theo NDCG@10 trên NGÀY CHỌN 05/12 (nhãn mức đáng đưa tin do Claude gán, CHƯA người duyệt), phân cụm
+  # P0 agglo 0,83 mô hình cũ phát lại (t12-old-p0-T83), lưới 384 bộ: docs/ket-qua-thu-nghiem/nang_hang/. CHƯA ĐO: ngày
+  # 17/12/2026 nhóm không chấm mức đáng đưa tin → chưa có số nào để báo cáo. min_sources_eff, score_up, quiet_hours chạm mép lưới;
+  # NDCG thiên về giữ sự kiện lâu. Xem docs/handoff/clust-pipeline.md.
+  min_sources_eff: 3.0
+  burst_min: 0.8338
+  score_up: 6.8317
+  score_down: 1.7079
+  quiet_hours: 12.0
+
 export:
   events_json_min_size: 2                    # events.json chỉ chứa sự kiện ≥ 2 bài
   events_json_top: 100                       # + 100 sự kiện "nổi bật" = tổng điểm theo giờ cao nhất
