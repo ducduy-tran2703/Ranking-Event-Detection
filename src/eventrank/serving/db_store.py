@@ -27,6 +27,7 @@ from typing import Any
 import psycopg
 
 from eventrank.common import db
+from eventrank.serving import article_images
 from eventrank.serving import store as ES
 
 NO_DB_MESSAGE = ("Postgres chưa có sự kiện: áp migration (`make db-migrate`) rồi nạp một lần chạy pipeline "
@@ -70,6 +71,7 @@ class DbEventStore(ES.EventStore):
             if hide_window is None:
                 ES.log.warning("DB: cửa sổ ẩn tên tắt — tên đã ẩn lúc nạp vẫn ẩn (DB không lưu tên mô hình bị ẩn)")
             self._load_events(conn)
+            self._load_images(conn)
             article_rows = self._load_articles(conn)
             trend_rows = self._load_trend(conn, versions.get("trend_version") or manifest.get("versions", {})
                                           .get("trend_version"))
@@ -114,6 +116,15 @@ class DbEventStore(ES.EventStore):
                 first_seen=first_s, last_seen=last_s, first_ts=first.timestamp(), last_ts=last.timestamp(),
                 medoid_title=medoid, tong_diem=_r(total, 6), diem_cao_nhat=_r(peak, 6), luc_cao_nhat=_vn(peak_at),
                 so_gio_trong_top10=int(top10 or 0), key=ES.fold(f"{ten} {medoid}"))
+
+    def _load_images(self, conn: psycopg.Connection) -> None:
+        """Ảnh đại diện mỗi sự kiện — MỘT câu SQL lúc nạp (serving.article_images). DB chưa có bảng 012 → None."""
+        self.n_events_with_image = 0
+        for eid, img in article_images.event_images(conn).items():
+            e = self.events.get(eid)
+            if e is not None:
+                e.image = img
+                self.n_events_with_image += 1
 
     def _load_articles(self, conn: psycopg.Connection) -> list[dict[str, Any]]:
         """Dòng bài cùng cột bai_su_kien.csv; URL giữ riêng cho trang chi tiết."""

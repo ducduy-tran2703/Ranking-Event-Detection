@@ -116,3 +116,53 @@ def test_replay_clock_refuses_live_data(pg_conn, pg_url, tmp_path, monkeypatch):
     write_export(tmp_path, "job1", "tuoitre", [record()])
     with pytest.raises(RuntimeError, match="replay"):
         db_sink.import_pending(tmp_path, "tuoitre")
+
+
+# ---------------------------------------------------------------------- ảnh bài (trường Silver tuỳ chọn `images`)
+BAOCHINHPHU_HTML = '''<article class="detail-mcontent">
+<h1 class="detail-title">Tiêu đề bài báo kiểm thử ảnh</h1>
+<h2 class="detail-sapo">(Chinhphu.vn) - Giới thiệu.</h2>
+<div data-role="publishdate">06/11/2026<span></span>08:00</div>
+<div class="detail-content afcbc-body clearfix"><p>{body}</p>
+<figure class="VCSortableInPreviewMode" type="Photo"><div><img src="https://bcp.cdnchinhphu.vn/thumb_w/777/a/1.jpg"
+ data-original="https://bcp.cdnchinhphu.vn/a/1.jpg" alt="Ảnh bài - Ảnh 1."/></div>
+<figcaption class="PhotoCMS_Caption"><p>Chú thích ảnh một</p></figcaption></figure>
+<p>{body}</p></div></article>'''
+
+
+def test_pipeline_them_images_vao_silver_va_clean_silver(tmp_path):
+    from automation.storage import read_json
+    from crawler.common_utils import compute_article_id
+
+    pipeline = Pipeline(Settings(data_dir=tmp_path), threading.Event())
+    url = "https://baochinhphu.vn/kinh-te/tin-anh-102261106080000000.htm"
+    key = compute_article_id(url)
+    client = Mock()
+    client.get.return_value = Mock(text=BAOCHINHPHU_HTML.format(body="Nội dung kiểm thử bài báo. " * 20))
+    assert pipeline.process_article("baochinhphu", key, {"url": url, "category": "Kinh Tế"}, client) == ("clean", None)
+    expected = [{"position": 0, "url": "https://bcp.cdnchinhphu.vn/thumb_w/777/a/1.jpg",
+                 "caption": "Chú thích ảnh một", "alt": "Ảnh bài"}]
+    assert read_json(pipeline.article_path("silver", "baochinhphu", key))["images"] == expected
+    assert read_json(pipeline.article_path("clean_silver", "baochinhphu", key))["images"] == expected
+
+
+def test_loi_tach_anh_khong_lam_hong_cao_bai(tmp_path, monkeypatch):
+    from automation import pipeline as P
+
+    monkeypatch.setattr(P, "extract_page_images", Mock(side_effect=RuntimeError("hỏng")))
+    assert P.article_images("baochinhphu", {"raw_html": "<p>x</p>", "url": "https://baochinhphu.vn/x"}) is None
+
+
+def test_import_pending_ghi_anh_vao_article_images(pg_conn, pg_url, tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", pg_url)
+    rec = {**record(), "images": [{"position": 0, "url": "https://cdn2.tuoitre.vn/a.jpg", "caption": "C", "alt": None},
+                                  {"position": 1, "url": "https://cdn2.tuoitre.vn/b.jpg", "caption": None,
+                                   "alt": "A"}]}
+    no_images = record(url="https://tuoitre.vn/bai-khong-anh-100261109105028589.htm")      # bản cũ: không có khoá
+    write_export(tmp_path, "job1", "tuoitre", [rec, no_images])
+    result = db_sink.import_pending(tmp_path, "tuoitre")
+    assert result["inserted"] == 2
+    assert result["images"] == {"articles": 1, "images": 2, "errors": 0}
+    assert pg_conn.execute("SELECT position, url, caption, alt FROM article_images ORDER BY position").fetchall() == [
+        (0, "https://cdn2.tuoitre.vn/a.jpg", "C", None), (1, "https://cdn2.tuoitre.vn/b.jpg", None, "A")]
+    assert pg_conn.execute("SELECT method, n_images FROM article_image_scans").fetchall() == [("crawler", 2)]

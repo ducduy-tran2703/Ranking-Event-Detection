@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -21,11 +22,13 @@ from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from apps.api import accounts, live, rag_chat, schemas
+from apps.api import accounts, live, rag_chat, schemas, system_settings
 from apps.api.event_reload import EventReloader
 from apps.api.rag import router as rag_router
 from eventrank.common.config import load_config
 from eventrank.lake.reader import Filters, SilverStore
+from eventrank.rag import auto_sync
+from eventrank.serving import article_images
 from eventrank.serving.db_store import DbEventStore, event_store_from_env
 from eventrank.serving.store import (
     DEFAULT_MAP_DATE,
@@ -106,10 +109,50 @@ Filt = Annotated[Filters, Depends(get_filters)]
 Events = Annotated[EventStore, Depends(get_events)]
 
 
+def start_rag_auto_sync(app: FastAPI) -> None:
+    """Bật bộ lập lịch đồng bộ RAG (eventrank.rag.auto_sync) nếu được phép; lỗi chỉ ghi log, API vẫn chạy."""
+    if not app.state.rag_auto_sync_enabled or not auto_sync.enabled_from_env():
+        ulog.info("đồng bộ RAG tự động: TẮT (RAG_AUTO_SYNC=0 hoặc app.state.rag_auto_sync_enabled=False)")
+        return
+    try:
+        if app.state.db_url is None:
+            from eventrank.common import db
+            db.database_url()                      # thiếu DATABASE_URL → không bật (không in giá trị)
+        app.state.rag_auto_sync = system_settings.build_auto_sync(app).start()
+        ulog.info("đồng bộ RAG tự động: BẬT (đọc cài đặt rag_sync mỗi %.0f s)", app.state.rag_auto_sync.poll_seconds)
+    except Exception as exc:  # noqa: BLE001 - thiếu DB/cấu hình chỉ tắt phần tự đồng bộ
+        ulog.warning("không bật được đồng bộ RAG tự động: %s", exc.__class__.__name__)
+
+
+IMAGES_DB_BACKOFF_S = 45.0     # Postgres lỗi khi tra ảnh → bỏ tra ảnh trong chừng này giây (ngắt mạch)
+
+
+def _with_images(request: Request, fn, default):
+    """Tra ảnh bài trong Postgres (article_images, migration 012) qua pool chung. Tắt, thiếu DATABASE_URL, Postgres
+    không chạy, chưa áp 012 → `default`: ảnh không bao giờ làm hỏng trang bài/sự kiện.
+
+    Ngắt mạch: lần lỗi đầu ghi `images_db_down_until`; trong IMAGES_DB_BACKOFF_S giây sau đó mọi yêu cầu trả `default`
+    NGAY, không chờ pool (không thì mỗi trang bài/sự kiện đứng 3 s khi Postgres tắt)."""
+    st = request.app.state
+    if not st.article_images_enabled or time.monotonic() < st.images_db_down_until:
+        return default
+    try:
+        with accounts._pool(request).connection(timeout=3) as conn:
+            return fn(conn)
+    except Exception as exc:  # noqa: BLE001
+        st.images_db_down_until = time.monotonic() + IMAGES_DB_BACKOFF_S
+        log.warning("không đọc được ảnh bài (%s) — bỏ tra ảnh %.0f s", exc.__class__.__name__, IMAGES_DB_BACKOFF_S)
+        return default
+
+
 def create_app(store: SilverStore | None = None, events: EventStore | None = None,
-               load_events: bool | None = None, db_url: str | None = None) -> FastAPI:
+               load_events: bool | None = None, db_url: str | None = None,
+               rag_auto_sync: bool | None = None, article_images_db: bool | None = None) -> FastAPI:
     """`load_events`: tự nạp kết quả pipeline lúc khởi động (mặc định: chỉ khi không truyền `store`, tức chạy thật).
-    `db_url`: Postgres cho tài khoản (test truyền DB tạm); không truyền → DATABASE_URL, mở lười ở yêu cầu đầu tiên."""
+    `db_url`: Postgres cho tài khoản (test truyền DB tạm); không truyền → DATABASE_URL, mở lười ở yêu cầu đầu tiên.
+    `rag_auto_sync`: chạy bộ lập lịch đồng bộ RAG nền (mặc định: chỉ khi chạy thật, tức không truyền `store`; biến môi
+    trường `RAG_AUTO_SYNC=0` luôn tắt). Test không bao giờ bật nó.
+    `article_images_db`: đọc ảnh bài (thumbnail_url, images) từ Postgres (mặc định: chỉ khi chạy thật)."""
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if app.state.store is None:                      # test truyền store sẵn thì bỏ qua
@@ -132,9 +175,12 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
                                           else f"Không nạp được kết quả pipeline sự kiện (xem log server). "
                                                f"{NO_RUN_MESSAGE}")
         reloader = EventReloader.start_if_db(app)
+        start_rag_auto_sync(app)
         yield
         if reloader is not None:
             reloader.stop()
+        if app.state.rag_auto_sync is not None:
+            app.state.rag_auto_sync.stop()
         if app.state.rag_worker is not None:
             app.state.rag_worker.stop()
         if app.state.db_pool is not None:
@@ -149,6 +195,10 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
     app.state.db_url = db_url
     app.state.db_pool = None
     app.state.rag_worker = None             # worker hỏi đáp, tạo lười (apps/api/rag_chat.py)
+    app.state.rag_auto_sync_enabled = (store is None) if rag_auto_sync is None else rag_auto_sync
+    app.state.rag_auto_sync = None          # bộ lập lịch đồng bộ RAG (apps/api/system_settings.py)
+    app.state.article_images_enabled = (store is None) if article_images_db is None else article_images_db
+    app.state.images_db_down_until = 0.0     # ngắt mạch tra ảnh (_with_images)
 
     @app.exception_handler(ValueError)
     async def bad_request(_: Request, exc: ValueError) -> JSONResponse:
@@ -193,20 +243,25 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
 
     @app.get("/api/articles", response_model=schemas.ArticlePage)
     def articles(
+        request: Request,
         s: Store,
         f: Filt,
         page: Annotated[int, Query(ge=1)] = 1,
         page_size: Annotated[int, Query(ge=1, le=200)] = 50,
         sort: str = "newest",
     ) -> dict[str, Any]:
-        return s.list_articles(f, page, page_size, sort)
+        out = s.list_articles(f, page, page_size, sort)
+        ids = [r["article_id"] for r in out["items"]]
+        thumbs = _with_images(request, lambda c: article_images.thumbnails(c, ids), {}) if ids else {}
+        out["items"] = [{**r, "thumbnail_url": thumbs.get(r["article_id"])} for r in out["items"]]
+        return out
 
     @app.get("/api/articles/{article_id}", response_model=schemas.ArticleDetail)
-    def article(article_id: str, s: Store) -> dict[str, Any]:
+    def article(request: Request, article_id: str, s: Store) -> dict[str, Any]:
         row = s.get_article(article_id)
         if row is None:
             raise HTTPException(404, "Không tìm thấy bài")
-        return row
+        return {**row, "images": _with_images(request, lambda c: article_images.gallery(c, article_id), [])}
 
     # ------------------------------------------------------------ sự kiện (kết quả pipeline)
     @app.get("/api/runs/current", response_model=schemas.RunInfo)
@@ -288,21 +343,34 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
             raise HTTPException(422, f"Tham số không hợp lệ: {exc}") from exc
 
     @app.get("/api/events/{event_id}", response_model=schemas.EventDetail)
-    def event_detail(ev: Events, s: Store,
+    def event_detail(request: Request, ev: Events, s: Store,
                      event_id: Annotated[str, PathParam(pattern=EVENT_ID_PATTERN)]) -> dict[str, Any]:
-        """Một sự kiện: các bài (kèm URL từ Silver nếu có), số bài + điểm xu hướng theo giờ trên toàn đời sống."""
+        """Một sự kiện: các bài (kèm URL từ Silver nếu có, ảnh đầu của bài), ảnh đại diện, số bài + điểm xu hướng
+        theo giờ trên toàn đời sống."""
         row = ev.get_event(event_id, urls=getattr(s, "urls", None))
         if row is None:
             raise HTTPException(404, "Không tìm thấy sự kiện")
+        ids = [a["article_id"] for a in row["bai"]]
+        thumbs = _with_images(request, lambda c: article_images.thumbnails(c, ids), {}) if ids else {}
+        for a in row["bai"]:
+            a["thumbnail_url"] = thumbs.get(a["article_id"])
         return row
 
-    @app.post("/api/admin/reload", response_model=schemas.ReloadResult)
+    def _session_cookie(request: Request) -> None:
+        """Khách (không có cookie phiên) bị chặn ngay, không mở kết nối Postgres."""
+        if not request.cookies.get(accounts.SESSION_COOKIE):
+            raise HTTPException(401, "Bạn cần đăng nhập.")
+
+    # Chỉ admin + CSRF (require_role): nạp lại chiếm khoá của SilverStore, khách gọi liên tục sẽ treo /api/stats.
+    @app.post("/api/admin/reload", response_model=schemas.ReloadResult,
+              dependencies=[Depends(_session_cookie), accounts.require_role("admin")])
     def reload(s: Store) -> dict[str, Any]:
         return s.reload()
 
     app.include_router(accounts.router)   # /api/auth, /api/me, /api/admin, báo sai — trước route SPA bắt-tất-cả
     app.include_router(rag_chat.router)   # /api/rag/status|conversations|messages — khung chat hỏi đáp
     app.include_router(live.router)       # /api/live/overview — số liệu trực tiếp từ Postgres + crawler
+    app.include_router(system_settings.router)   # /api/admin/system — trang Cài đặt hệ thống (chỉ admin)
 
     add_basic_auth(app)
 

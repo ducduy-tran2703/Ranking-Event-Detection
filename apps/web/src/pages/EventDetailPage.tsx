@@ -7,6 +7,7 @@ import { AUTH_MOCK } from "../api/auth";
 import type { EventDetail } from "../api/client";
 import type { FeedbackKind, Snapshot } from "../api/me";
 import { useEvent } from "../api/queries";
+import { ArticleImage } from "../components/ArticleImage";
 import { EventErrorBox, NameSourceBadge } from "../components/EventBits";
 import { HourBars } from "../components/HourBars";
 import { IconArrowLeft, IconBell, IconBookmark, IconExternal, IconFlag, IconLink } from "../components/Icons";
@@ -78,6 +79,7 @@ function EventBody({ data }: { data: EventDetail }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [chart, setChart] = useState<"diem" | "so_bai">("diem");
   const [allArticles, setAllArticles] = useState(false);
+  const [heroFailed, setHeroFailed] = useState<string | null>(null);   // URL ảnh đầu trang đã lỗi
 
   const snap: Snapshot = { event_id: data.event_id, ten: data.ten, size: data.size, n_sources: data.n_sources,
                            chuyen_muc: data.chuyen_muc_chinh };
@@ -88,6 +90,9 @@ function EventBody({ data }: { data: EventDetail }) {
   const bestRank = ranks.length ? Math.min(...ranks) : null;
   const maxN = Math.max(...data.sources.map((s) => s.n), 1);
   const arts = allArticles ? data.bai : data.bai.slice(0, FIRST_ARTICLES);
+  const img = data.image && data.image.url !== heroFailed ? data.image : null;
+  const imgArticle = img ? data.bai.find((a) => a.article_id === img.article_id) : undefined;
+  const imgUrl = imgArticle?.url && /^https?:\/\//i.test(imgArticle.url) ? imgArticle.url : undefined;
 
   const onCopy = async () => toast.show((await copyText(window.location.href))
     ? "Đã sao chép liên kết" : "Không sao chép được — hãy chép địa chỉ trên thanh trình duyệt");
@@ -95,7 +100,7 @@ function EventBody({ data }: { data: EventDetail }) {
   return (
     <>
       {toast.node}
-      <section aria-labelledby="h-ev" className="ev-hero rise">
+      <section aria-labelledby="h-ev" className={`ev-hero rise${img ? " has-img" : ""}`}>
         <div className="stack">
           <nav aria-label="Vị trí" className="crumbs">
             <Link to="/">Xu hướng</Link><span aria-hidden="true">/</span>
@@ -139,6 +144,11 @@ function EventBody({ data }: { data: EventDetail }) {
             <button type="button" className="btn-ghost danger" aria-expanded={reportOpen} aria-controls="bao-sai"
                     onClick={() => setReportOpen(!reportOpen)}><IconFlag /> Báo sai</button>
           </div>
+          {(toggleFollow.error || toggleSave.error) && (
+            <p className="form-error" role="alert">
+              {toggleFollow.error ? "Không đổi được theo dõi" : "Không lưu được"}: {(toggleFollow.error ?? toggleSave.error)!.message}
+            </p>
+          )}
           <dl className="ev-stats">
             <div className="stat"><dt>Số bài</dt><dd>{fmtInt(data.size)}</dd></div>
             <div className="stat"><dt>Hạng cao nhất</dt><dd className="accent">{bestRank ? `#${bestRank}` : "—"}</dd></div>
@@ -146,6 +156,17 @@ function EventBody({ data }: { data: EventDetail }) {
             <div className="stat"><dt>Diễn ra</dt><dd className="text"><span className="nowrap">{fmtShort(data.first_seen)}</span> đến <span className="nowrap">{fmtShort(data.last_seen)}</span></dd></div>
           </dl>
         </div>
+        {img && (
+          <ArticleImage className="ev-hero-img" url={img.url} alt={img.alt} caption={img.caption} title={data.ten}
+                        source={img.source} showCaption credit eager hideOnError
+                        onError={() => setHeroFailed(img.url)}
+                        extra={imgUrl && (
+                          <a href={imgUrl} target="_blank" rel="noopener noreferrer" data-testid="hero-img-source">
+                            Xem bài gốc<IconExternal size={14} />
+                            <span className="sr-only">: {img.article_title} (tab mới)</span>
+                          </a>
+                        )} />
+        )}
       </section>
 
       {reportOpen && <ReportForm data={data} onClose={() => setReportOpen(false)} />}
@@ -187,6 +208,9 @@ function EventBody({ data }: { data: EventDetail }) {
                       )}
                       {a.is_medoid && <span className="tag" style={{ alignSelf: "flex-start" }}>Bài đại diện</span>}
                     </div>
+                    {a.thumbnail_url && (
+                      <ArticleImage className="art-thumb" url={a.thumbnail_url} decorative />
+                    )}
                   </li>
                 );
               })}
@@ -233,6 +257,8 @@ function EventBody({ data }: { data: EventDetail }) {
             ) : (
               <Link to={login} className="btn white">Đăng nhập để theo dõi</Link>
             )}
+            {/* cùng lỗi đã có role=alert ở đầu trang; ở đây chỉ nhắc lại cạnh nút, không đọc lần hai */}
+            {toggleFollow.error && <p className="form-error">Không đổi được theo dõi: {toggleFollow.error.message}</p>}
           </section>
         </aside>
       </div>

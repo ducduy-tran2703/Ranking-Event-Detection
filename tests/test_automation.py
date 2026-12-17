@@ -1,25 +1,26 @@
 """Offline tests: never request a real news website."""
+import itertools
+import threading
+import time
+import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import threading
-import time
-import unittest
 from unittest.mock import Mock, patch
 
 import requests
 from fastapi.testclient import TestClient
 
 from api.main import create_app
-from automation.config import Settings, SOURCES
-from automation.discovery import discover, DiscoveryIncomplete
-from automation.http import SourceClient, SourceBlocked
-from automation.job_manager import JobManager, JobConflict
+from automation.config import SOURCES, Settings
+from automation.discovery import DiscoveryIncomplete, discover
+from automation.http import SourceBlocked, SourceClient
+from automation.job_manager import JobConflict, JobManager
 from automation.pipeline import Pipeline
-from automation.scheduler import slot_at, next_slot, VN_TZ
+from automation.scheduler import VN_TZ, next_slot, slot_at
 from automation.state import SourceState
-from automation.storage import read_json, write_json, ProcessLock
+from automation.storage import ProcessLock, read_json, write_json
 from crawler.common_utils import compute_article_id
 
 ARTICLE = '''<div class="article-detail"><h1 class="post-title">Tiêu đề bài báo kiểm thử</h1>
@@ -92,32 +93,34 @@ class AutomationTests(unittest.TestCase):
 
     def test_api_pipeline_dedup_and_clean_export(self):
         FixtureClient.calls = 0
-        with patch("automation.pipeline.discover", return_value=iter([(URL, "Kinh Tế")])), \
-             patch("automation.pipeline.SourceClient", FixtureClient):
-            with TestClient(create_app(self.settings, QuietManager)) as client:
-                response = client.post("/crawl/jobs", json={"sources": ["qdnd"]})
-                self.assertEqual(response.status_code, 202)
-                job_id = response.json()["id"]
-                job = self.wait_job(client.app.state.manager, job_id)
-                self.assertEqual(job["status"], "completed", job)
-                self.assertEqual(job["results"]["qdnd"]["clean"], 1)
-                export = self.root / "jobs" / job_id / "clean_silver" / "qdnd.jsonl"
-                import json
-                record = json.loads(export.read_text(encoding="utf-8"))
-                self.assertEqual(record["article_id"], compute_article_id(URL))
-                self.assertTrue(record["published_at"].endswith("+07:00"))
-                self.assertEqual(client.get(f"/crawl/jobs/{job_id}").status_code, 200)
-                self.assertEqual(client.get("/crawl/jobs").json()["total"], 1)
-                self.assertEqual(client.get("/crawl/jobs/invalid").status_code, 404)
-                self.assertEqual(client.post("/crawl/jobs", json={"sources": []}).status_code, 422)
-                self.assertEqual(client.post("/crawl/jobs", json={"sources": ["unknown"]}).status_code, 422)
-                self.assertEqual(client.patch("/crawl/schedule", json={"enabled": None}).status_code, 422)
-                self.assertEqual(client.patch("/crawl/schedule", json={"interval_minutes": 17}).status_code, 422)
-                self.assertEqual(client.get("/crawl/schedule").json()["interval_minutes"], 30)
-                self.assertEqual(client.get("/health").status_code, 200)
-                with patch("automation.pipeline.discover", return_value=iter([(URL, "Kinh Tế")])):
-                    again = client.post("/crawl/jobs", json={"sources": ["qdnd"]}).json()
-                    self.assertEqual(self.wait_job(client.app.state.manager, again["id"])["status"], "completed")
+        with (
+            patch("automation.pipeline.discover", return_value=iter([(URL, "Kinh Tế")])),
+            patch("automation.pipeline.SourceClient", FixtureClient),
+            TestClient(create_app(self.settings, QuietManager)) as client,
+        ):
+            response = client.post("/crawl/jobs", json={"sources": ["qdnd"]})
+            self.assertEqual(response.status_code, 202)
+            job_id = response.json()["id"]
+            job = self.wait_job(client.app.state.manager, job_id)
+            self.assertEqual(job["status"], "completed", job)
+            self.assertEqual(job["results"]["qdnd"]["clean"], 1)
+            export = self.root / "jobs" / job_id / "clean_silver" / "qdnd.jsonl"
+            import json
+            record = json.loads(export.read_text(encoding="utf-8"))
+            self.assertEqual(record["article_id"], compute_article_id(URL))
+            self.assertTrue(record["published_at"].endswith("+07:00"))
+            self.assertEqual(client.get(f"/crawl/jobs/{job_id}").status_code, 200)
+            self.assertEqual(client.get("/crawl/jobs").json()["total"], 1)
+            self.assertEqual(client.get("/crawl/jobs/invalid").status_code, 404)
+            self.assertEqual(client.post("/crawl/jobs", json={"sources": []}).status_code, 422)
+            self.assertEqual(client.post("/crawl/jobs", json={"sources": ["unknown"]}).status_code, 422)
+            self.assertEqual(client.patch("/crawl/schedule", json={"enabled": None}).status_code, 422)
+            self.assertEqual(client.patch("/crawl/schedule", json={"interval_minutes": 17}).status_code, 422)
+            self.assertEqual(client.get("/crawl/schedule").json()["interval_minutes"], 30)
+            self.assertEqual(client.get("/health").status_code, 200)
+            with patch("automation.pipeline.discover", return_value=iter([(URL, "Kinh Tế")])):
+                again = client.post("/crawl/jobs", json={"sources": ["qdnd"]}).json()
+                self.assertEqual(self.wait_job(client.app.state.manager, again["id"])["status"], "completed")
         self.assertEqual(FixtureClient.calls, 1)
 
     def test_resume_bronze_without_network_and_reject_short_content(self):
@@ -269,11 +272,14 @@ class AutomationTests(unittest.TestCase):
             return response
 
         session.get.side_effect = get
-        with patch.object(client, "_session", return_value=session), patch.object(client, "_check_robots"):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(client.get, [URL] * 3))
+        with (
+            patch.object(client, "_session", return_value=session),
+            patch.object(client, "_check_robots"),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            list(pool.map(client.get, [URL] * 3))
         self.assertEqual(len(starts), 3)
-        self.assertTrue(all(b - a >= .035 for a, b in zip(starts, starts[1:])), starts)
+        self.assertTrue(all(b - a >= .035 for a, b in itertools.pairwise(starts)), starts)
 
     def test_sitemap_overlap_crosses_month_and_filters_old_articles(self):
         ns = "http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -372,7 +378,7 @@ class AutomationTests(unittest.TestCase):
         for source, html in fixtures.items():
             with self.subTest(source=source):
                 from automation.http import HOSTS
-                host = sorted(HOSTS[source])[0]
+                host = min(HOSTS[source])
                 url = f"https://{host}/kinh-te/tin"
                 key = compute_article_id(url)
                 client = Mock()
