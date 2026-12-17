@@ -1235,7 +1235,7 @@
     "/api/events/{event_id}": {
       "get": {
         "summary": "Event Detail",
-        "description": "Một sự kiện: các bài (kèm URL từ Silver nếu có), số bài + điểm xu hướng theo giờ trên toàn đời sống.",
+        "description": "Một sự kiện: các bài (kèm URL từ Silver nếu có, ảnh đầu của bài), ảnh đại diện, số bài + điểm xu hướng\ntheo giờ trên toàn đời sống.",
         "operationId": "event_detail_api_events__event_id__get",
         "parameters": [
           {
@@ -3191,6 +3191,14 @@
               }
             ],
             "title": "Source File"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleImage"
+            },
+            "type": "array",
+            "title": "Images",
+            "default": []
           }
         },
         "type": "object",
@@ -3211,6 +3219,44 @@
           "source_file"
         ],
         "title": "ArticleDetail"
+      },
+      "ArticleImage": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "caption",
+          "alt"
+        ],
+        "title": "ArticleImage",
+        "description": "Ảnh trong bài: URL CDN của báo (web hotlink kèm referrerPolicy=\"no-referrer\"), chú thích, alt."
       },
       "ArticlePage": {
         "properties": {
@@ -3315,6 +3361,17 @@
           "url": {
             "type": "string",
             "title": "Url"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
           }
         },
         "type": "object",
@@ -3888,6 +3945,17 @@
               }
             ],
             "title": "Url"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
           }
         },
         "type": "object",
@@ -3995,6 +4063,16 @@
             ],
             "title": "Chuyen Muc Chinh"
           },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "chuyen_muc": {
             "items": {
               "$ref": "#/components/schemas/CategoryN"
@@ -4044,6 +4122,59 @@
           "chuoi_bi_cat"
         ],
         "title": "EventDetail"
+      },
+      "EventImage": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt"
+          },
+          "article_id": {
+            "type": "string",
+            "title": "Article Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "article_title": {
+            "type": "string",
+            "title": "Article Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "caption",
+          "alt",
+          "article_id",
+          "source",
+          "article_title"
+        ],
+        "title": "EventImage",
+        "description": "Ảnh đại diện sự kiện: ảnh đầu của bài thành viên có ảnh và similarity cao nhất."
       },
       "EventMap": {
         "properties": {
@@ -4368,6 +4499,16 @@
               }
             ],
             "title": "Chuyen Muc Chinh"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -8871,6 +9012,16 @@
           "first_seen": {
             "type": "string",
             "title": "First Seen"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

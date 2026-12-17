@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import type { ArticleQuery } from "../api/client";
 import { useArticles, useMeta } from "../api/queries";
+import { ArticleImage } from "../components/ArticleImage";
 import { FilterBar, useUrlFilter } from "../components/FilterBar";
 import { Pagination } from "../components/Pagination";
 import { SourceBadge } from "../components/SourceBadge";
@@ -80,7 +81,8 @@ export function ArticlesPage() {
           <p className="muted">{fmtInt(articles.data.total)} bài khớp bộ lọc</p>
           <ul className="articles">
             {articles.data.items.map((a) => (
-              <li key={a.article_id}>
+              <li key={a.article_id} className={a.thumbnail_url ? "has-img" : undefined}>
+                {a.thumbnail_url && <ArticleImage className="art-thumb" url={a.thumbnail_url} decorative />}
                 <div className="meta">
                   <SourceBadge source={a.source} /> · {a.category ?? "—"} · {a.published_at ?? "—"} ·{" "}
                   {fmtInt(a.n_words)} từ{!a.author && <> · <span className="badge warn">thiếu tác giả</span></>}

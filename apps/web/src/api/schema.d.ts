@@ -396,7 +396,8 @@ export interface paths {
         };
         /**
          * Event Detail
-         * @description Một sự kiện: các bài (kèm URL từ Silver nếu có), số bài + điểm xu hướng theo giờ trên toàn đời sống.
+         * @description Một sự kiện: các bài (kèm URL từ Silver nếu có, ảnh đầu của bài), ảnh đại diện, số bài + điểm xu hướng
+         *     theo giờ trên toàn đời sống.
          */
         get: operations["event_detail_api_events__event_id__get"];
         put?: never;
@@ -1349,6 +1350,23 @@ export interface components {
             content_text: string | null;
             /** Source File */
             source_file: string | null;
+            /**
+             * Images
+             * @default []
+             */
+            images: components["schemas"]["ArticleImage"][];
+        };
+        /**
+         * ArticleImage
+         * @description Ảnh trong bài: URL CDN của báo (web hotlink kèm referrerPolicy="no-referrer"), chú thích, alt.
+         */
+        ArticleImage: {
+            /** Url */
+            url: string;
+            /** Caption */
+            caption: string | null;
+            /** Alt */
+            alt: string | null;
         };
         /** ArticlePage */
         ArticlePage: {
@@ -1381,6 +1399,8 @@ export interface components {
             n_words: number;
             /** Url */
             url: string;
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
         };
         /** BookmarkBody */
         BookmarkBody: {
@@ -1569,6 +1589,8 @@ export interface components {
             is_medoid: boolean;
             /** Url */
             url: string | null;
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
         };
         /** EventDetail */
         EventDetail: {
@@ -1602,6 +1624,7 @@ export interface components {
             so_gio_trong_top10: number;
             /** Chuyen Muc Chinh */
             chuyen_muc_chinh: string | null;
+            image?: components["schemas"]["EventImage"] | null;
             /** Chuyen Muc */
             chuyen_muc: components["schemas"]["CategoryN"][];
             /** Bai */
@@ -1610,6 +1633,24 @@ export interface components {
             chuoi: components["schemas"]["EventPoint"][];
             /** Chuoi Bi Cat */
             chuoi_bi_cat: boolean;
+        };
+        /**
+         * EventImage
+         * @description Ảnh đại diện sự kiện: ảnh đầu của bài thành viên có ảnh và similarity cao nhất.
+         */
+        EventImage: {
+            /** Url */
+            url: string;
+            /** Caption */
+            caption: string | null;
+            /** Alt */
+            alt: string | null;
+            /** Article Id */
+            article_id: string;
+            /** Source */
+            source: string;
+            /** Article Title */
+            article_title: string;
         };
         /** EventMap */
         EventMap: {
@@ -1715,6 +1756,7 @@ export interface components {
             so_gio_trong_top10: number;
             /** Chuyen Muc Chinh */
             chuyen_muc_chinh: string | null;
+            image?: components["schemas"]["EventImage"] | null;
         };
         /** EventWorkerBlock */
         EventWorkerBlock: {
@@ -3198,6 +3240,7 @@ export interface components {
             chuyen_muc_chinh: string | null;
             /** First Seen */
             first_seen: string;
+            image?: components["schemas"]["EventImage"] | null;
         };
         /** TrendTimes */
         TrendTimes: {

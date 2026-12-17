@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { EventQuery, EventSummary } from "../api/client";
 import { useEventStats, useEvents, useRunInfo } from "../api/queries";
+import { ArticleImage } from "../components/ArticleImage";
 import { EventErrorBox, EventNotice, NameSourceBadge } from "../components/EventBits";
 import { IconSearch } from "../components/Icons";
 import { Pagination } from "../components/Pagination";
@@ -125,7 +126,7 @@ export function EventsPage() {
             </Empty>
           )}
           <ul className="event-list" style={{ opacity: events.isPlaceholderData ? .6 : 1 }}>
-            {events.data.items.map((e) => <EventItem key={e.event_id} e={e} />)}
+            {events.data.items.map((e, i) => <EventItem key={e.event_id} e={e} eager={i < 2} />)}
           </ul>
           <Pagination page={events.data.page} pageSize={events.data.page_size} total={events.data.total} onChange={goPage} />
         </>
@@ -134,23 +135,32 @@ export function EventsPage() {
   );
 }
 
-function EventItem({ e }: { e: EventSummary }) {
+function EventItem({ e, eager }: { e: EventSummary; eager: boolean }) {
   return (
-    <li className="event-item">
-      <div className="inline">
-        {e.chuyen_muc_chinh && <span className="tag">{e.chuyen_muc_chinh}</span>}
-        <NameSourceBadge source={e.nguon_ten} />
+    <li className={`event-item${e.image ? " has-img" : ""}`}>
+      <div className="ev-body">
+        <div className="inline">
+          {e.chuyen_muc_chinh && <span className="tag">{e.chuyen_muc_chinh}</span>}
+          <NameSourceBadge source={e.nguon_ten} />
+        </div>
+        <Link to={eventHref(e.event_id)} className="title">{e.ten}</Link>
+        <div className="meta">
+          <span><b>{fmtInt(e.size)}</b> bài · {e.n_sources} báo</span>
+          <span>{fmtShort(e.first_seen)} đến {fmtShort(e.last_seen)}</span>
+          {e.tong_diem != null && <span>tổng điểm {fmtScore(e.tong_diem)}</span>}
+          {e.so_gio_trong_top10 > 0 && <span>{e.so_gio_trong_top10} giờ trong top 10</span>}
+        </div>
+        <div className="chips" style={{ gap: 6 }}>
+          {e.sources.map((s) => <SourceChip key={s.source} source={s.source} n={s.n} />)}
+        </div>
       </div>
-      <Link to={eventHref(e.event_id)} className="title">{e.ten}</Link>
-      <div className="meta">
-        <span><b>{fmtInt(e.size)}</b> bài · {e.n_sources} báo</span>
-        <span>{fmtShort(e.first_seen)} đến {fmtShort(e.last_seen)}</span>
-        {e.tong_diem != null && <span>tổng điểm {fmtScore(e.tong_diem)}</span>}
-        {e.so_gio_trong_top10 > 0 && <span>{e.so_gio_trong_top10} giờ trong top 10</span>}
-      </div>
-      <div className="chips" style={{ gap: 6 }}>
-        {e.sources.map((s) => <SourceChip key={s.source} source={s.source} n={s.n} />)}
-      </div>
+      {/* ảnh là phần trang trí của thẻ (tên sự kiện đã là liên kết) → không nhận focus, không đọc lại */}
+      {e.image && (
+        <Link to={eventHref(e.event_id)} className="ev-img" tabIndex={-1} aria-hidden="true">
+          <ArticleImage url={e.image.url} alt={e.image.alt} caption={e.image.caption} title={e.ten} eager={eager}
+                        decorative />
+        </Link>
+      )}
     </li>
   );
 }

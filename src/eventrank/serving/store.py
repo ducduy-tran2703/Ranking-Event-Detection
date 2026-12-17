@@ -246,6 +246,7 @@ class Event:
     so_gio_trong_top10: int
     key: str                    # chuỗi tìm kiếm = fold(tên hiển thị + medoid_title)
     chuyen_muc: str | None = None   # chuyên mục gặp nhiều nhất trong các bài (norm_category)
+    image: dict[str, Any] | None = None   # ảnh đại diện (serving.article_images.event_images); bản đọc CSV: None
 
     def summary(self) -> dict[str, Any]:
         return {"event_id": self.event_id, "ten": self.ten, "nguon_ten": self.nguon_ten, "ten_bi_an": self.ten_bi_an,
@@ -253,7 +254,8 @@ class Event:
                 "sources": [{"source": s, "n": n} for s, n in sorted(self.sources.items(), key=lambda x: (-x[1], x[0]))],
                 "first_seen": self.first_seen, "last_seen": self.last_seen, "medoid_title": self.medoid_title,
                 "tong_diem": self.tong_diem, "diem_cao_nhat": self.diem_cao_nhat, "luc_cao_nhat": self.luc_cao_nhat,
-                "so_gio_trong_top10": self.so_gio_trong_top10, "chuyen_muc_chinh": self.chuyen_muc}
+                "so_gio_trong_top10": self.so_gio_trong_top10, "chuyen_muc_chinh": self.chuyen_muc,
+                "image": self.image}
 
 
 class EventStore:
@@ -471,7 +473,7 @@ class EventStore:
             if e is None:
                 continue
             items.append({**r, "ten": e.ten, "nguon_ten": e.nguon_ten, "ten_bi_an": e.ten_bi_an,
-                          "chuyen_muc_chinh": e.chuyen_muc, "first_seen": e.first_seen})
+                          "chuyen_muc_chinh": e.chuyen_muc, "first_seen": e.first_seen, "image": e.image})
         return {"t": self._t(k).isoformat(), "t_truoc": self._t(k - 1).isoformat() if k > 1 else None,
                 "t_sau": self._t(k + 1).isoformat() if k < self.n_steps else None,
                 "mac_dinh": self._t(self.default_k).isoformat(), "items": items}
@@ -550,7 +552,7 @@ class EventStore:
                 "chuyen_muc": [{"category": c, "n": n} for c, n in by_cat.most_common()],
                 "bai": [{"article_id": a["article_id"], "title": a["title"], "source": a["source"],
                          "category": a["category"], "published_at": a["published_at"], "is_medoid": a["is_medoid"],
-                         "url": url_of.get(a["article_id"])} for a in arts],
+                         "url": url_of.get(a["article_id"]), "thumbnail_url": None} for a in arts],
                 "chuoi": series, "chuoi_bi_cat": cut}
 
     # ------------------------------------------------------------------ thống kê + bản đồ (trang "Dữ liệu & mô hình")

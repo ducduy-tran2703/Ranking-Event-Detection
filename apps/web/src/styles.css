@@ -298,6 +298,52 @@ textarea.field { resize: vertical; min-height: 88px; }
 .art-list .title { font-weight: 700; font-size: 16.5px; line-height: 1.35; color: var(--ink); }
 .art-list .title:hover { color: var(--indigo); }
 .art-list .title svg { vertical-align: -2px; margin-left: 3px; color: var(--muted-2); }
+
+/* ================================================================ ảnh bài báo (components/ArticleImage.tsx)
+   Khung tỉ lệ cố định lún nhẹ vào bề mặt; ảnh lỗi → chỉ còn nền trung tính. Ảnh là hotlink tới CDN của báo.
+   Trạng thái ảnh ở thuộc tính data-state (không dùng class: .ok/.error là class toàn cục). */
+.aimg { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.aimg-frame { position: relative; width: 100%; overflow: hidden; border-radius: var(--r); background: var(--row); box-shadow: var(--inset-sm); }
+.aimg-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; opacity: 0; transition: opacity .35s var(--ease); }
+.aimg-frame[data-state="ok"] img { opacity: 1; }
+.aimg-cap { font-size: 13.5px; line-height: 1.45; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.aimg-text { color: var(--ink-2); flex: 1 1 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.aimg-credit { font-weight: 700; color: var(--muted-2); }
+.aimg-cap a { font-weight: 700; }
+/* trang chủ: ảnh nhỏ bên phải mỗi hạng, ảnh lớn hơn cho hạng 1 */
+.section.has-img { grid-template-columns: 62px minmax(0, 1fr) 150px; }
+.section.lead.has-img { grid-template-columns: 62px minmax(0, 1fr) 190px; }
+.sec-thumb { align-self: start; }
+.sec-thumb .aimg-frame { border-radius: var(--r-sm); }
+/* danh sách sự kiện */
+.ev-body { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.event-item.has-img { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 8px 20px; align-items: start; }
+/* trang sự kiện: ảnh đầu trang cạnh tiêu đề */
+.ev-hero.has-img { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px); gap: 18px 28px; align-items: start; }
+/* bài trong sự kiện + danh sách bài: ảnh nhỏ bên phải */
+.art-list .body { flex: 1 1 auto; }
+.art-thumb { flex: none; width: 112px; align-self: flex-start; }
+.art-thumb .aimg-frame { border-radius: var(--r-sm); }
+.articles li.has-img { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 4px 16px; align-items: start; }
+.articles li.has-img > .art-thumb { grid-column: 2; grid-row: 1 / span 3; width: 100%; }
+/* trang chi tiết bài: thư viện ảnh; một ảnh thì rộng tối đa 640px; dòng nguồn ảnh ghi một lần */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 18px; margin: 6px 0 0; }
+.gallery.one { grid-template-columns: minmax(0, 640px); }
+.gallery-credit { font-size: 13.5px; margin-bottom: 6px; }
+@media (max-width: 900px) {
+  .ev-hero.has-img { grid-template-columns: minmax(0, 1fr); }   /* ảnh xuống dưới phần tiêu đề */
+}
+@media (max-width: 640px) {
+  /* trang chủ: chỉ hạng 1 có ảnh (rộng hết thẻ, trên cùng); các hạng sau giữ thẻ gọn, tiêu đề đủ rộng */
+  .section.has-img, .section.lead.has-img { grid-template-columns: 44px minmax(0, 1fr); }
+  .section:not(.lead) .sec-thumb { display: none; }
+  .section.lead.has-img .sec-thumb { grid-column: 1 / -1; grid-row: 1; }
+  /* danh sách sự kiện: ảnh lên đầu thẻ, rộng hết thẻ */
+  .event-item.has-img { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .event-item.has-img > .ev-img { order: -1; }
+  .art-thumb { width: 64px; }
+  .articles li.has-img { grid-template-columns: minmax(0, 1fr) 72px; gap: 4px 12px; }
+}
 .soft-panel { background: var(--surface); padding: 22px; border-radius: var(--r-lg); box-shadow: var(--raise); }
 .soft-panel h2 { font-size: 19px; margin-bottom: 6px; }
 .soft-panel p { font-size: 14.5px; color: var(--ink-2); margin-bottom: 14px; }

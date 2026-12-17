@@ -497,6 +497,7 @@ VnExpress dùng trang đầu nguyên URL rồi `-p2`, `-p3`; redirect/chặn d�
 | `author` | chuỗi \| `null` | — | không có thì `null`, **không ghi chuỗi rỗng** | vietnamnet 100% · nhandan 96,3% · vnexpress 93,4% · baochinhphu 73,6% |
 | `published_at` | ISO 8601 | ✅ | **bắt buộc có múi giờ** (`+07:00`) | 100% |
 | `content_text` | chuỗi | ✅ | thân bài văn bản thuần | ~99,5–100% |
+| `images` | list \| vắng | — | **tuỳ chọn** (01/12/2026, chỉ luồng `automation/`): `[{position, url, caption, alt}]` ảnh thân bài, URL `https://` của CDN báo; vắng = chưa tách ảnh. Hợp đồng Postgres bỏ qua khoá này; ảnh vào bảng `article_images` (migration 012) — xem [bàn giao ảnh bài báo](handoff/anh-bai-bao.md) | bài cào mới |
 
 **Kiểm tra khi ghi vào Postgres** (`src/eventrank/ingest/contract.py`, mọi đường vào DB đều qua đây): `article_id` tính lại
 từ `url` và phải khớp; `url` bắt buộc `https://`; `source` viết thường và phải có trong bảng `sources`; `title`, `category`

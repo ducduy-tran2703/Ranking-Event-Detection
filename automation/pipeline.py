@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from crawler import harvester_dantri as dt
+from eventrank.ingest.images import extract_page_images
 from process_data.clean_record import clean_record
 
 from .db_sink import import_pending
@@ -16,6 +17,16 @@ from .state import SourceState, now_iso
 from .storage import read_json, write_json, write_text
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def article_images(source, bronze):
+    """Ảnh thân bài dạng list dict (trường Silver tuỳ chọn `images`); None khi tách ảnh lỗi.
+    Lỗi tách ảnh không bao giờ được làm hỏng việc cào bài."""
+    try:
+        return [image.as_dict() for image in extract_page_images(source, bronze.get("raw_html") or "",
+                                                                 bronze.get("url"))]
+    except Exception:  # noqa: BLE001
+        return None
 
 
 class Pipeline:
@@ -74,6 +85,9 @@ class Pipeline:
         # Use one spelling across all sources without altering legacy scripts.
         if silver["category"].casefold() == "khoa học - công nghệ":
             silver["category"] = "Khoa học - Công nghệ"
+        images = article_images(source, bronze)
+        if images is not None:
+            silver["images"] = images
         write_json(self.article_path("silver", source, key), silver)
         if self.too_old(silver["published_at"]):
             return "rejected", "older_than_max_age"

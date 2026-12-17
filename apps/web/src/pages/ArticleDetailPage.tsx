@@ -1,8 +1,10 @@
 import { Link, useNavigate, useParams } from "react-router";
 import { useArticle } from "../api/queries";
+import { ArticleImage } from "../components/ArticleImage";
 import { SourceBadge } from "../components/SourceBadge";
 import { ErrorBox, Loading } from "../components/Status";
 import { fmtInt } from "../lib/format";
+import { sourceName } from "../lib/sources";
 import { kho } from "../lib/routes";
 
 export function ArticleDetailPage() {
@@ -32,6 +34,18 @@ export function ArticleDetailPage() {
         <dt>File trên kho</dt><dd><code>{data.source_file}</code></dd>
         <dt>Cùng nguồn</dt><dd><Link to={`${kho.articles}?source=${data.source}`}>Xem các bài khác của {data.source}</Link></dd>
       </dl>
+      {data.images && data.images.length > 0 && (
+        <>
+          <section aria-label={`Ảnh trong bài (${data.images.length})`} data-testid="article-gallery"
+                   className={`gallery${data.images.length === 1 ? " one" : ""}`}>
+            {data.images.map((im, i) => (
+              <ArticleImage key={`${i}-${im.url}`} url={im.url} alt={im.alt} caption={im.caption} title={data.title}
+                            showCaption eager={i === 0} hideOnError />
+            ))}
+          </section>
+          <p className="gallery-credit muted">Ảnh: {sourceName(data.source)} (hiển thị trực tiếp từ trang báo)</p>
+        </>
+      )}
       {/* React tự thoát ký tự đặc biệt khi hiển thị chuỗi: nội dung cào về không thể chèn mã */}
       <div className="content">{data.content_text || "(thân bài rỗng)"}</div>
     </article>

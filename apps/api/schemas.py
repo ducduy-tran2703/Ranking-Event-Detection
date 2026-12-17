@@ -208,6 +208,24 @@ class ArticleSummary(BaseModel):
     published_at: str | None
     n_words: int
     url: str
+    thumbnail_url: str | None = None   # ảnh đầu của bài (article_images, position nhỏ nhất); None: chưa có ảnh
+
+
+class ArticleImage(BaseModel):
+    """Ảnh trong bài: URL CDN của báo (web hotlink kèm referrerPolicy="no-referrer"), chú thích, alt."""
+    url: str
+    caption: str | None
+    alt: str | None
+
+
+class EventImage(BaseModel):
+    """Ảnh đại diện sự kiện: ảnh đầu của bài thành viên có ảnh và similarity cao nhất."""
+    url: str
+    caption: str | None
+    alt: str | None
+    article_id: str
+    source: str
+    article_title: str
 
 
 class ArticlePage(BaseModel):
@@ -232,6 +250,7 @@ class ArticleDetail(BaseModel):
     title_words: int
     content_text: str | None
     source_file: str | None
+    images: list[ArticleImage] = []    # theo thứ tự trong bài; [] khi chưa quét / không có ảnh
 
 
 # ---------------------------------------------------------------- thống kê cho trang trực quan hoá
@@ -367,6 +386,7 @@ class TrendItem(BaseModel):
     tuoi_gio: float
     chuyen_muc_chinh: str | None   # chuyên mục gặp nhiều nhất trong các bài (đã gộp cách viết giữa các báo)
     first_seen: str                # bài đầu tiên của sự kiện (giờ VN)
+    image: EventImage | None = None
 
 
 class Trending(BaseModel):
@@ -398,6 +418,7 @@ class EventSummary(BaseModel):
     luc_cao_nhat: str | None
     so_gio_trong_top10: int
     chuyen_muc_chinh: str | None
+    image: EventImage | None = None   # None: backend CSV, DB chưa áp 012, hoặc không bài nào có ảnh
 
 
 class EventPage(BaseModel):
@@ -415,6 +436,7 @@ class EventArticle(BaseModel):
     published_at: str
     is_medoid: bool
     url: str | None
+    thumbnail_url: str | None = None
 
 
 class EventPoint(BaseModel):

@@ -19,7 +19,7 @@ def before_011(pg_url, tmp_path):
     d = tmp_path / "mig"
     d.mkdir()
     for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
-        if p.name != M011:
+        if p.name < M011:                        # 001…010: migration sau 011 (012…) chưa có
             shutil.copy(p, d / p.name)
     with db.connect(pg_url) as conn:
         db.migrate(conn, d)

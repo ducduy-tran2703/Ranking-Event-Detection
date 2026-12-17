@@ -91,7 +91,7 @@ def test_011_backfill_source_updated_at_chi_cho_ner_da_khop_ban_hien_tai(pg_url,
     d = tmp_path / "mig"
     d.mkdir()
     for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
-        if p.name != "011_system_settings.sql":
+        if p.name < "011_system_settings.sql":    # 001…010 (chưa có 011 và các migration sau)
             shutil.copy(p, d / p.name)
     with db.connect(pg_url) as c:
         db.migrate(c, d)
