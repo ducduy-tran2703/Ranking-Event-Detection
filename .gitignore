@@ -237,3 +237,8 @@ apps/web/dist/
 
 *.jsonl
 *.txt
+# Ket qua thu nghiem, mo hinh va ban dump DB lon (giu o may, khong commit)
+/outputs/
+/embedding_model/
+/tuananh_model/
+DB/*.dump

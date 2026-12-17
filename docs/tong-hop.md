@@ -1124,6 +1124,21 @@ bảng theo chuyên mục).
 kiện trong hộp của bất kỳ báo nào); đo Spearman ρ, Kendall τ, **NDCG@10**, độ trễ; baseline xếp theo số bài thô, số nguồn thô.
 Giới hạn: hộp "xem nhiều" thiên về giải trí, câu view.
 
+### 9.4 Hiện trạng chạy liên tục (17/12/2026)
+
+Mục 9.1–9.3 là thiết kế ban đầu. Phần đang chạy (worker: `docs/handoff/worker.md`, `docs/handoff/clust-pipeline.md`):
+
+| | Đang chạy | Khác thiết kế |
+|---|---|---|
+| Gom cụm | agglo average-linkage, cửa sổ 48 giờ, ngưỡng 0,83, mô hình `bkai_ft_v1_s44`; `reconcile` khớp theo Jaccard để giữ `event_id` | Không có tầng gán nhanh từng bài; không khoá cụm ≥ 3 bài (khoá làm giảm B-Cubed F1, số đo ở `worker.md`) |
+| Đặt tên | ViT5 `vit5_v1_s42`; thiếu mô hình thì dùng tiêu đề bài trung tâm | — |
+| Điểm xu hướng | `t2`: mỗi bài tự phân rã với nửa đời 3 giờ, không phạt tuổi sự kiện | Thay công thức gravity của 9.3 |
+| Bảng xu hướng | Chỉ sự kiện qua **luật nâng hạng** có trễ hai ngưỡng (`src/eventrank/trending/promote.py`, ngưỡng `n1`) | Mới; thay luật cứng "≥ 2 bài" |
+| Đánh giá xu hướng | **Chưa đo.** Thiết kế dùng nhãn mức đáng đưa tin 0/1/2 trên cụm tháng 12 (`docs/nghien-cuu-danh-gia-gom-cum.md` mục 3); 17/12/2026 nhóm quyết định không chấm nhãn này | Không cào hộp "Xem nhiều" (nhóm quyết định 08/12/2026) |
+
+Mô hình và phương pháp gom cụm đã được phần B xác nhận trên bộ tháng 12 có người duyệt (`docs/ket-qua-thu-nghiem-gom-cum.md`
+mục 4.3: P0 0,83 với mô hình cũ, B-Cubed F1 0,935 [0,910; 0,957]). Ngưỡng nâng hạng `n1` vẫn là **cấu hình tạm chưa đo**.
+
 ---
 
 ## 10. Kế hoạch đánh giá và các cổng kiểm chứng

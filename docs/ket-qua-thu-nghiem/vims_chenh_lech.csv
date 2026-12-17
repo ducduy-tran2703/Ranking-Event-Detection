@@ -1,0 +1,9 @@
+﻿phuong_phap,so_sanh,f1_cu,f1_moi,cu_tru_moi,ci95
+P1 USTORY,cu L84 − moi L78 (chon truoc),0.911,0.912,-0.001,[-0.014; +0.011]
+P2 NewsLens,cu L84 − moi L78 (chon truoc),0.897,0.881,0.016,[+0.000; +0.031]
+P3 DBSTREAM,cu L84 − moi L78 (chon truoc),0.912,0.923,-0.011,[-0.023; +0.001]
+P4 Cambi,cu L84 − moi L78 (chon truoc),0.88,0.907,-0.027,[-0.039; -0.013]
+P1 USTORY,"cu L84 − P0 (agglo-48h, 0,83)",0.911,0.899,0.012,[-0.001; +0.025]
+P2 NewsLens,"cu L84 − P0 (agglo-48h, 0,83)",0.897,0.899,-0.002,[-0.018; +0.013]
+P3 DBSTREAM,"cu L84 − P0 (agglo-48h, 0,83)",0.912,0.899,0.013,[+0.003; +0.023]
+P4 Cambi,"cu L84 − P0 (agglo-48h, 0,83)",0.88,0.899,-0.019,[-0.031; -0.006]

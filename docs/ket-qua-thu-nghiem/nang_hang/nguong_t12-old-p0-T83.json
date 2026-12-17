@@ -1,0 +1,17 @@
+{
+  "run": "t12-old-p0-T83",
+  "ngay_chon": "2026-12-05",
+  "nhan_ngay_chon": "Claude đề xuất (chưa duyệt)",
+  "rule": {
+    "min_sources_eff": 3.0,
+    "burst_min": 0.8338,
+    "score_up": 6.8317,
+    "score_down": 1.7079,
+    "quiet_hours": 12.0
+  },
+  "k": 10,
+  "ndcg_at_k": 0.679,
+  "p_at_k": 0.7896,
+  "p2_at_k": 0.0792,
+  "false_alarm": 0.2104
+}

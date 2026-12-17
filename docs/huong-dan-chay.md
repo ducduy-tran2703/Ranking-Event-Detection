@@ -1,7 +1,7 @@
 # Hướng dẫn chạy EventRank trên máy local
 
 Tài liệu này dành cho người chạy toàn bộ hệ thống trên máy của mình (WSL hoặc Linux): cào báo, lưu vào Postgres, gom
-sự kiện, mở web, hỏi đáp RAG, và xem dữ liệu trực quan. Cập nhật 10/11/2026.
+sự kiện, mở web, hỏi đáp RAG, và xem dữ liệu trực quan. Cập nhật 10/11/2026; mục Crawler và Worker cập nhật 17/12/2026.
 
 ## Tóm tắt nhanh
 
@@ -30,7 +30,7 @@ Sau khi `make up` báo xong, mở **http://localhost:5173**.
 |---|---|---|---|
 | Postgres | 5432 | (dịch vụ hệ thống) `sudo service postgresql start` | `DATABASE_URL` trong `.env` |
 | Qdrant (vector cho RAG) | 6333 | `make qdrant-up` | Docker |
-| Crawler 8 báo | 8002 | `make crawler` | `CRAWLER_USER_AGENT` trong `.env` |
+| Crawler (hỗ trợ 8 báo, lịch chạy 5 — mục Crawler) | 8002 | `make crawler` | `CRAWLER_USER_AGENT` trong `.env` |
 | Worker | — | `make worker` (lặp) · `make worker ARGS="--once"` (1 vòng) | RAM trống ≥ ~2 GB |
 | API backend | 8000 | `make api` | `EVENTS_BACKEND=db` trong `.env` |
 | Web React | 5173 | `cd apps/web && npm run dev -- --host 0.0.0.0` | `npm ci` đã chạy |
@@ -113,18 +113,29 @@ WORKER=0 make up                # mở lại web, API tự thấy dữ liệu m�
 - Bài cũ hơn 7 ngày bị bỏ (`CRAWLER_MAX_ARTICLE_AGE_DAYS`).
 - Tiến độ: http://localhost:8002/crawl/jobs, hoặc `make ingest-status`.
 - Đổi lịch hoặc chọn báo: http://localhost:8002/docs → `PATCH /crawl/schedule`, ví dụ
-  `{"interval_minutes": 60, "sources": ["vnexpress", "tuoitre"]}`.
-- Cào ngay một lượt cả 8 báo: `make crawl-now` (crawler phải đang chạy). Chỉ vài báo: `POST /crawl/jobs` với
-  `{"sources": ["vnexpress"]}`.
+  `{"interval_minutes": 60, "sources": ["tuoitre", "qdnd"]}`. Lịch lưu ở `data/state/schedule.json`, mỗi máy một file.
+- **Từ 16/12/2026 Thanh Niên, VietNamNet, VnExpress tạm dừng** (bị chặn hoặc chuyển hướng, xem
+  `docs/handoff/clust-pipeline.md`). Máy chưa có `data/state/schedule.json` thì lịch cào đủ 8 báo: chọn lại bằng
+  `PATCH /crawl/schedule` với `{"sources": ["baochinhphu", "nhandan", "dantri", "qdnd", "tuoitre"]}`.
+- Cào ngay một lượt: `POST /crawl/jobs` với danh sách 5 báo trên (crawler phải đang chạy). `make crawl-now` gửi `{}` nên
+  cào **cả 8 báo**, kể cả 3 báo đang dừng.
 - Tắt giữa chừng (`make down`, Ctrl+C) thì job bị đánh dấu `interrupted` và **không tự cào bù** trong cùng khung 30
   phút. Bài đã cào xong của báo nào thì đã vào DB; phần còn lại sẽ được lượt sau lấy lại (crawler lấy lùi 24 giờ).
-  Chỉ khi tiến trình chết đột ngột, lần bật sau mới cào bù ngay.
+  Chỉ khi tiến trình chết đột ngột, lần bật sau mới cào bù ngay. Chết đột ngột (giết cứng, mất điện) thì bài đã cào trong
+  job đó chưa vào DB; từ 17/12/2026 lần bật sau crawler dựng lại file xuất của job đó và bài vào DB ở job kế tiếp của báo.
+  Vẫn nên tắt bằng Ctrl+C.
+- Bật lại sau nhiều ngày tắt máy: Chính phủ, Nhân Dân, Tuổi Trẻ đọc lùi tới 100 trang mỗi chuyên mục, lượt cào bù có thể
+  kéo dài nhiều giờ. Số đo ngày 16/12/2026 ở `docs/handoff/clust-pipeline.md` mục "Chạy thật".
 
 ### Worker
 
 Mỗi vòng: `embed` (vector cho bài mới) → `recluster` (gom cụm, giữ `event_id` cũ) → `name` (ViT5 đặt tên cụm ≥ 2
-bài, cụm 1 bài dùng tiêu đề) → `trend` (điểm nóng theo giờ). Mỗi bước ghi một dòng vào bảng `worker_runs`.
-API tự nạp dữ liệu mới sau tối đa 60 giây. Chi tiết và số đo: `docs/handoff/worker.md`.
+bài, cụm 1 bài dùng tiêu đề) → `trend` (điểm nóng theo giờ, kèm luật nâng hạng). Mỗi bước ghi một dòng vào bảng
+`worker_runs`. API tự nạp dữ liệu mới sau tối đa 60 giây. Chi tiết và số đo: `docs/handoff/worker.md`.
+
+Từ 16/12/2026 bảng xu hướng trên web **chỉ gồm sự kiện đã qua luật nâng hạng** (`configs/pipeline.yaml` › `promotion`,
+bảng `promotion_marks`, migration 011). Bảng trống khi chưa sự kiện nào đạt ngưỡng, ví dụ lúc DB mới có bài của một báo.
+Cấu hình đang dùng là tạm, xem `docs/handoff/clust-pipeline.md`.
 
 ### Web và API
 

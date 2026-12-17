@@ -1,0 +1,13 @@
+﻿so_sanh,tap_cap,n_cap,J_a,J_b,a_tru_b,ci95
+cu L84: P2 NewsLens − P3 DBSTREAM,do_280,270,0.765,0.696,0.069,[-0.050; +0.188]
+cu L84: P2 NewsLens − P3 DBSTREAM,do_pool_76,76,0.479,0.544,-0.065,[-0.263; +0.129]
+cu L84: P2 NewsLens − P4 Cambi,do_280,270,0.765,0.649,0.116,[-0.021; +0.250]
+cu L84: P2 NewsLens − P4 Cambi,do_pool_76,76,0.479,0.557,-0.078,[-0.293; +0.132]
+cu L84: P3 DBSTREAM − P4 Cambi,do_280,270,0.696,0.649,0.048,[-0.044; +0.139]
+cu L84: P3 DBSTREAM − P4 Cambi,do_pool_76,76,0.544,0.557,-0.013,[-0.160; +0.132]
+cu L84: P2 NewsLens − P1 USTORY,do_280,270,0.765,0.566,0.199,[+0.066; +0.334]
+cu L84: P2 NewsLens − P1 USTORY,do_pool_76,76,0.479,0.182,0.297,[+0.063; +0.557]
+cu L84: P3 DBSTREAM − P1 USTORY,do_280,270,0.696,0.566,0.13,[-0.032; +0.293]
+cu L84: P3 DBSTREAM − P1 USTORY,do_pool_76,76,0.544,0.182,0.362,[+0.062; +0.663]
+cu L84: P4 Cambi − P1 USTORY,do_280,270,0.649,0.566,0.083,[-0.099; +0.259]
+cu L84: P4 Cambi − P1 USTORY,do_pool_76,76,0.557,0.182,0.375,[+0.028; +0.708]

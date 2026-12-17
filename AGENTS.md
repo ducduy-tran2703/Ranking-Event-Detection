@@ -47,7 +47,7 @@ Thư mục nào chưa tồn tại là **chưa đến giai đoạn đó** — kh�
 | Gold (NER) | có trên R2, do thành viên khác làm; offset tính trên văn bản ghép `Tiêu đề: …\n\nSapo: …\n\nNội dung:\n…` | `data/lake/gold/README.md` (tải về), `docs/tong-hop.md` mục 5.4–5.5 |
 | **Nhãn yếu** (`src/eventrank/weak_labels/`) | **v3 xong**: precision cặp dương 0,93, recall 0,28 (đo bằng Claude gán mù, có trọng số theo tầng) | **`docs/tong-hop.md` mục 7** |
 | Định nghĩa "sự kiện" | **đã chốt Gói 1 / hướng E**: đơn vị = sự kiện tin tức, nhóm cha = câu chuyện | `docs/tong-hop.md` mục 4 |
-| Embedding, gom cụm, đặt tên, xu hướng | **chưa làm** (thư mục chưa tồn tại) | `docs/tong-hop.md` mục 7.13, 8, 9 |
+| Embedding, gom cụm, đặt tên, xu hướng | **chạy được** (17/12/2026): worker Postgres, mô hình `bkai_ft_v1_s44` + agglo 48 giờ ngưỡng 0,83 (chọn bằng B-Cubed trên bộ 06/12 có người duyệt), luật nâng hạng `n1` bật nhưng chưa đo | **`docs/handoff/clust-pipeline.md`**, `docs/handoff/worker.md`, `docs/ket-qua-thu-nghiem-gom-cum.md` |
 | Web/API kiểm soát dữ liệu | chạy được | `docs/tong-hop.md` mục 11 |
 
 **RAG (mốc riêng 06/11/2026):** đã có migration 007, NER/chunk Postgres, BM25, Qwen/Gemma
