@@ -186,7 +186,8 @@ def _sitemaps(source, client, since):
             if source == "dantri":
                 # The article timestamp is encoded in Dan Tri URLs. Avoid
                 # downloading an entire month on the very first daily scan.
-                stamp = re.search(r"-(\d{14})\.htm$", url)
+                # 14 digits YYYYMMDDhhmmss, now followed by 3 millisecond digits (-20261205081128729.htm).
+                stamp = re.search(r"-(\d{14})(?:\d{3})?\.htm$", url)
                 if stamp:
                     try:
                         published = datetime.strptime(stamp.group(1), "%Y%m%d%H%M%S").replace(tzinfo=since.tzinfo)

@@ -1,8 +1,14 @@
 """Atomic metadata and article files. No user data is rewritten in place."""
 import json
 import os
+import time
 from pathlib import Path
 from uuid import uuid4
+
+# Windows: os.replace fails with PermissionError [WinError 5] while another process (virus scanner, file watcher) holds
+# the target open. Seen while backfilling on 2026-12-08; retry twice before giving up.
+REPLACE_RETRIES = 2
+REPLACE_WAIT_SECONDS = 0.5
 
 
 def read_json(path: Path, default=None):
@@ -24,7 +30,14 @@ def write_text(path: Path, value: str):
             stream.write(value)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        for attempt in range(REPLACE_RETRIES + 1):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                if attempt == REPLACE_RETRIES:
+                    raise
+                time.sleep(REPLACE_WAIT_SECONDS * (attempt + 1))
     finally:
         temp.unlink(missing_ok=True)
 

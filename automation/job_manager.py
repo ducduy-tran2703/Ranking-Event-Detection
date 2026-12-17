@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime
+import json
 import logging
 import threading
 from uuid import uuid4
@@ -9,7 +10,7 @@ from .config import SOURCES
 from .pipeline import Pipeline
 from .scheduler import clock_now, slot_at, next_slot
 from .state import now_iso
-from .storage import ProcessLock, read_json, write_json
+from .storage import ProcessLock, read_json, write_json, write_text
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,9 @@ class JobManager:
                 if record["status"] in ("queued", "running"):
                     interrupted = True
                     record.update(status="interrupted", finished_at=now_iso())
+                    recovered = self._recover_exports(path.parent, record)
+                    if recovered:
+                        record["recovered"] = recovered
                     write_json(path, record)
             if interrupted:
                 self.schedule["last_slot"] = None
@@ -59,6 +63,37 @@ class JobManager:
                 self.executor.shutdown(wait=True)
             self.process_lock.release()
             raise
+
+    def _recover_exports(self, job_dir, record):
+        """Rebuild the clean_silver exports a dead process never wrote (its `finally` did not run).
+
+        Articles that turned clean after the job started are written to the job's export, so the
+        next job of that source imports them into the database. Existing exports are kept as-is.
+        """
+        if not record.get("started_at"):
+            return {}
+        started = datetime.fromisoformat(record["started_at"])
+        recovered = {}
+        for source in record.get("sources", []):
+            target = job_dir / "clean_silver" / f"{source}.jsonl"
+            if target.exists():
+                continue
+            articles = read_json(self.root / "state" / f"{source}.json", {"articles": {}})["articles"]
+            rows = []
+            for key, entry in articles.items():
+                if entry.get("status") != "clean" or not entry.get("updated_at"):
+                    continue
+                if datetime.fromisoformat(entry["updated_at"]) < started:
+                    continue
+                article = read_json(self.root / "clean_silver" / source / f"{key}.json")
+                if article is not None:
+                    rows.append(article)
+            if rows:
+                write_text(target, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+                recovered[source] = len(rows)
+        if recovered:
+            logger.warning("Recovered exports of interrupted job %s: %s", job_dir.name, recovered)
+        return recovered
 
     def close(self):
         self.stop.set()
