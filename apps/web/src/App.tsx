@@ -1,6 +1,6 @@
 import { lazy, type ComponentType } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
-import { AdminLayout, AuthLayout, PublicLayout, RequireAuth } from "./components/Layouts";
+import { AdminIndex, AdminLayout, AdminOnly, AuthLayout, PublicLayout, RequireAuth } from "./components/Layouts";
 import { kho } from "./lib/routes";
 
 // Mọi trang tách gói riêng (tải khi mở lần đầu) → JS ban đầu chỉ còn khung, header và React.
@@ -18,6 +18,7 @@ const ModelsPage = page(() => import("./pages/data/ModelsPage"), "ModelsPage");
 const ClusterMapPage = page(() => import("./pages/data/ClusterMapPage"), "ClusterMapPage");
 const SystemPage = page(() => import("./pages/data/SystemPage"), "SystemPage");
 const LiveDataPage = page(() => import("./pages/data/LiveDataPage"), "LiveDataPage");
+const LiveFlowPage = page(() => import("./pages/data/LiveFlowPage"), "LiveFlowPage");
 const AuthPage = page(() => import("./pages/account/AuthPage"), "AuthPage");
 const MePage = page(() => import("./pages/account/MePage"), "MePage");
 const AdminShell = page(() => import("./pages/admin/AdminShell"), "AdminShell");
@@ -27,6 +28,7 @@ const MailTab = page(() => import("./pages/admin/MockTabs"), "MailTab");
 const UsersTab = page(() => import("./pages/admin/MockTabs"), "UsersTab");
 const KeysTab = page(() => import("./pages/admin/MockTabs"), "KeysTab");
 const KhoShell = page(() => import("./pages/admin/KhoShell"), "KhoShell");
+const SettingsTab = page(() => import("./pages/admin/SettingsTab"), "SettingsTab");
 // Kho dữ liệu: 7 trang kiểm soát dữ liệu cũ (giữ chức năng), nay trong khu quản trị.
 const OverviewPage = page(() => import("./pages/OverviewPage"), "OverviewPage");
 const TimePage = page(() => import("./pages/TimePage"), "TimePage");
@@ -57,12 +59,13 @@ export function App() {
         <Route path="chuyen-muc" element={<CategoriesHubPage />} />
         <Route path="hoi-dap" element={<ChatPage />} />
         <Route path="hoi-dap/:conversationId" element={<ChatPage />} />
-        <Route path="du-lieu" element={<Navigate to="/du-lieu/chat-luong" replace />} />
-        <Route path="du-lieu/chat-luong" element={<DataQualityPage />} />
-        <Route path="du-lieu/mo-hinh" element={<ModelsPage />} />
-        <Route path="du-lieu/gom-cum" element={<ClusterMapPage />} />
-        <Route path="du-lieu/he-thong" element={<SystemPage />} />
-        <Route path="du-lieu/may-chu" element={<LiveDataPage />} />
+        <Route path="du-lieu" element={<Moved to="/admin/du-lieu/luong-he-thong" />} />
+        <Route path="du-lieu/he-thong" element={<Moved to="/admin/du-lieu/he-thong" />} />
+        <Route path="du-lieu/luong-he-thong" element={<Moved to="/admin/du-lieu/luong-he-thong" />} />
+        <Route path="du-lieu/may-chu" element={<Moved to="/admin/du-lieu/may-chu" />} />
+        <Route path="du-lieu/chat-luong" element={<Moved to="/admin/du-lieu/chat-luong" />} />
+        <Route path="du-lieu/mo-hinh" element={<Moved to="/admin/du-lieu/mo-hinh" />} />
+        <Route path="du-lieu/gom-cum" element={<Moved to="/admin/du-lieu/gom-cum" />} />
         <Route path="me" element={<RequireAuth><MePage /></RequireAuth>} />
         {/* đường dẫn cũ của trang kiểm soát dữ liệu */}
         <Route path="time" element={<Moved to={kho.time} />} />
@@ -82,20 +85,32 @@ export function App() {
       </Route>
       <Route path="admin" element={<AdminLayout />}>
         <Route element={<AdminShell />}>
-          <Route index element={<Navigate to="/admin/thu-thap" replace />} />
-          <Route path="thu-thap" element={<IngestTab />} />
-          <Route path="bao-sai" element={<FeedbackTab />} />
-          <Route path="thu" element={<MailTab />} />
-          <Route path="nguoi-dung" element={<UsersTab />} />
-          <Route path="khoa-api" element={<KeysTab />} />
-          <Route path="kho" element={<KhoShell />}>
-            <Route index element={<OverviewPage />} />
-            <Route path="thoi-gian" element={<TimePage />} />
-            <Route path="chuyen-muc" element={<CategoriesPage />} />
-            <Route path="chat-luong" element={<QualityPage />} />
-            <Route path="bai-bao" element={<ArticlesPage />} />
-            <Route path="bai-bao/:articleId" element={<ArticleDetailPage />} />
-            <Route path="nguon" element={<SourcesPage />} />
+          <Route index element={<AdminIndex />} />
+          <Route path="bao-sai" element={<FeedbackTab />} />{/* admin + editor */}
+          <Route element={<AdminOnly />}>
+            <Route path="thu-thap" element={<IngestTab />} />
+            <Route path="thu" element={<MailTab />} />
+            <Route path="nguoi-dung" element={<UsersTab />} />
+            <Route path="khoa-api" element={<KeysTab />} />
+            <Route path="cai-dat" element={<SettingsTab />} />
+            <Route path="du-lieu">
+              <Route index element={<Navigate to="/admin/du-lieu/luong-he-thong" replace />} />
+              <Route path="he-thong" element={<SystemPage />} />
+              <Route path="luong-he-thong" element={<LiveFlowPage />} />
+              <Route path="may-chu" element={<LiveDataPage />} />
+              <Route path="chat-luong" element={<DataQualityPage />} />
+              <Route path="mo-hinh" element={<ModelsPage />} />
+              <Route path="gom-cum" element={<ClusterMapPage />} />
+            </Route>
+            <Route path="kho" element={<KhoShell />}>
+              <Route index element={<OverviewPage />} />
+              <Route path="thoi-gian" element={<TimePage />} />
+              <Route path="chuyen-muc" element={<CategoriesPage />} />
+              <Route path="chat-luong" element={<QualityPage />} />
+              <Route path="bai-bao" element={<ArticlesPage />} />
+              <Route path="bai-bao/:articleId" element={<ArticleDetailPage />} />
+              <Route path="nguon" element={<SourcesPage />} />
+            </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>

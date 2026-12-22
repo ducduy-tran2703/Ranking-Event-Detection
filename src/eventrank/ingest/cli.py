@@ -9,6 +9,8 @@ hoặc các target `make`).
                                         phát lại Silver theo đồng hồ giả lập (thay crawler)
     status                              mỗi báo: lần chạy cuối, bài mới 1h/24h, lỗi; đồng hồ
     clock [--real]                      xem đồng hồ / đưa về giờ thật
+    images from-bronze|fetch-pages|status
+                                        ảnh bài báo → article_images (xem ingest/images_cli.py)
 
 Mọi lệnh nhận `--db-env TÊN_BIẾN` (mặc định DATABASE_URL): TÊN biến môi trường chứa URL, không
 truyền URL trên dòng lệnh (lộ mật khẩu trong lịch sử shell). Bảng phải có trước: `make db-migrate`.
@@ -25,7 +27,7 @@ from datetime import UTC, datetime
 import psycopg
 
 from eventrank.common import db
-from eventrank.ingest import base, clock, jsonl, replay, sink, sources, status
+from eventrank.ingest import base, clock, images_cli, jsonl, replay, sink, sources, status
 from eventrank.ingest.fetch import CrawlerConfigError, PoliteClient
 
 DEFAULT_SILVER = "data/lake/silver/*/*.jsonl"
@@ -183,6 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("clock", parents=[common], help="xem đồng hồ; --real để về giờ thật")
     s.add_argument("--real", action="store_true")
     s.set_defaults(fn=cmd_clock)
+
+    images_cli.add_parser(sub, common)
     return ap
 
 
@@ -194,7 +198,8 @@ def main(argv: list[str] | None = None) -> int:
         with db.connect(env=a.db_env) as conn:
             return a.fn(conn, a)
     except (db.DatabaseConfigError, CliError, CrawlerConfigError, replay.ReplayError,
-            base.CrawlerError, sources.SourceConfigError, FileNotFoundError) as e:
+            base.CrawlerError, sources.SourceConfigError, FileNotFoundError,
+            images_cli.ImagesCliError) as e:
         print(f"LỖI: {e}", file=sys.stderr)
         return 1
     except psycopg.errors.UndefinedTable as e:

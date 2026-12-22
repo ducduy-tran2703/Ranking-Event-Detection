@@ -29,5 +29,5 @@ export function prefetchRoute(qc: QueryClient, pathname: string, search: string)
   }
   const m = /^\/events\/(E\d{8}-[0-9a-f]{8})$/.exec(pathname);
   if (m) go(eventOptions(m[1]));
-  if (pathname === "/chuyen-muc" || pathname === "/du-lieu/gom-cum") go(eventStatsOptions());
+  if (pathname === "/chuyen-muc" || pathname === "/admin/du-lieu/gom-cum") go(eventStatsOptions());
 }

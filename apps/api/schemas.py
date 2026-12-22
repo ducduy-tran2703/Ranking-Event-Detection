@@ -10,6 +10,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from eventrank.rag.auto_sync import INTERVALS as RAG_SYNC_INTERVALS
+from eventrank.rag.auto_sync import RagSyncSettings
+from eventrank.serving.worker_settings import INTERVALS as EVENT_WORKER_INTERVALS
+from eventrank.serving.worker_settings import EventWorkerSettings
+
 
 class RAGQuestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -131,6 +136,8 @@ class RAGChatStatus(BaseModel):
     """Trạng thái hỏi đáp cho web: có dùng được không (kiểm nhanh, không gọi GPU) và hạn mức của người đang đăng nhập."""
     available: bool
     problems: list[str]
+    # Chat vẫn chạy nhưng kém hơn (vd. Qdrant chưa publish/tắt → chỉ BM25). Không chặn khung chat.
+    warnings: list[str] = []
     snapshot: RAGSnapshot | None
     daily_limit: int | None
     used_today: int | None
@@ -201,6 +208,24 @@ class ArticleSummary(BaseModel):
     published_at: str | None
     n_words: int
     url: str
+    thumbnail_url: str | None = None   # ảnh đầu của bài (article_images, position nhỏ nhất); None: chưa có ảnh
+
+
+class ArticleImage(BaseModel):
+    """Ảnh trong bài: URL CDN của báo (web hotlink kèm referrerPolicy="no-referrer"), chú thích, alt."""
+    url: str
+    caption: str | None
+    alt: str | None
+
+
+class EventImage(BaseModel):
+    """Ảnh đại diện sự kiện: ảnh đầu của bài thành viên có ảnh và similarity cao nhất."""
+    url: str
+    caption: str | None
+    alt: str | None
+    article_id: str
+    source: str
+    article_title: str
 
 
 class ArticlePage(BaseModel):
@@ -225,6 +250,7 @@ class ArticleDetail(BaseModel):
     title_words: int
     content_text: str | None
     source_file: str | None
+    images: list[ArticleImage] = []    # theo thứ tự trong bài; [] khi chưa quét / không có ảnh
 
 
 # ---------------------------------------------------------------- thống kê cho trang trực quan hoá
@@ -360,6 +386,7 @@ class TrendItem(BaseModel):
     tuoi_gio: float
     chuyen_muc_chinh: str | None   # chuyên mục gặp nhiều nhất trong các bài (đã gộp cách viết giữa các báo)
     first_seen: str                # bài đầu tiên của sự kiện (giờ VN)
+    image: EventImage | None = None
 
 
 class Trending(BaseModel):
@@ -391,6 +418,7 @@ class EventSummary(BaseModel):
     luc_cao_nhat: str | None
     so_gio_trong_top10: int
     chuyen_muc_chinh: str | None
+    image: EventImage | None = None   # None: backend CSV, DB chưa áp 012, hoặc không bài nào có ảnh
 
 
 class EventPage(BaseModel):
@@ -408,6 +436,7 @@ class EventArticle(BaseModel):
     published_at: str
     is_medoid: bool
     url: str | None
+    thumbnail_url: str | None = None
 
 
 class EventPoint(BaseModel):
@@ -928,3 +957,200 @@ class LiveOverview(BaseModel):
     events: LiveEvents
     tables: list[LiveTable]
     crawler: LiveCrawler | None = Field(description="lịch cào từ dịch vụ crawler :8002; None nếu dịch vụ không trả lời")
+
+
+FlowStatus = Literal["ok", "warn", "bad", "off"]
+
+
+class LiveFlowCrawler(BaseModel):
+    status: FlowStatus
+    reachable: bool
+    stale: bool
+    enabled: bool
+    active_job_id: str | None
+    interval_minutes: int | None
+    next_run_at: datetime | None
+    sources: list[LiveCrawlerSource]
+
+
+class LiveFlowPostgres(BaseModel):
+    status: FlowStatus
+    articles: int
+    new_1h: int
+    events_open: int
+    last_crawled: datetime | None
+
+
+class LiveFlowWorkerStep(BaseModel):
+    step: Literal["embed", "recluster", "name", "trend"]
+    status: FlowStatus
+    running: bool = False
+    version: str | None = None
+    done: int | None = None
+    total: int | None = None
+    pct: float | None = None
+    seconds: float | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    summary: str | None = None
+    error: str | None = None
+
+
+class LiveFlowWorker(BaseModel):
+    status: FlowStatus
+    alive: bool
+    active_step: str | None
+    last_step: str | None
+    last_status: str | None
+    last_at: datetime | None
+    last_error: str | None
+    pending_embed: int = 0
+    steps: list[LiveFlowWorkerStep] = []
+
+
+class LiveFlowRag(BaseModel):
+    status: FlowStatus
+    qdrant_ok: bool
+    bm25_ok: bool
+    auto_sync_enabled: bool
+    sync_running: bool
+    rag_articles: int
+    rag_chunks: int
+    pending_articles: int
+    last_sync_status: str | None
+    last_sync_at: datetime | None
+    warning: str | None
+
+
+class LiveFlowApi(BaseModel):
+    status: FlowStatus
+    backend: str
+    data_version: int | None
+    reload_seconds: float | None
+
+
+class LiveFlowHost(BaseModel):
+    ram_free_mb: int
+    ram_total_mb: int
+    swap_used_mb: int
+    load_1m: float
+
+
+class LiveFlow(BaseModel):
+    generated_at: datetime
+    overall: FlowStatus
+    crawler: LiveFlowCrawler
+    postgres: LiveFlowPostgres
+    worker: LiveFlowWorker
+    rag: LiveFlowRag
+    api: LiveFlowApi
+    host: LiveFlowHost | None = None
+
+
+# ---------------------------------------------------------------------- cài đặt hệ thống (/api/admin/system)
+# Chỉ quản trị viên. Mô hình cài đặt RAG/worker lấy thẳng từ module sở hữu (một nguồn sự thật cho kiểm giá trị).
+# Lịch cào báo do dịch vụ crawler (:8002) giữ; API chỉ chuyển tiếp và kiểm lại cùng luật với api/schemas.py của crawler.
+CrawlerSource = Literal["baochinhphu", "nhandan", "dantri", "qdnd", "tuoitre", "thanhnien", "vietnamnet", "vnexpress"]
+CRAWLER_SOURCES: tuple[str, ...] = ("baochinhphu", "nhandan", "dantri", "qdnd", "tuoitre", "thanhnien", "vietnamnet",
+                                    "vnexpress")
+
+
+class CrawlerScheduleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool | None = None
+    interval_minutes: Literal[5, 10, 15, 20, 30, 60] | None = None
+    sources: list[CrawlerSource] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def some_field(self):
+        if self.enabled is None and self.interval_minutes is None and self.sources is None:
+            raise ValueError("Cần ít nhất một trường: enabled, interval_minutes hoặc sources")
+        return self
+
+
+class CrawlerRunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sources: list[CrawlerSource] | None = Field(default=None, min_length=1, description="bỏ trống = theo lịch cào")
+
+
+class CrawlerSettings(BaseModel):
+    reachable: bool = Field(description="dịch vụ crawler có trả lời không; False thì các trường khác rỗng")
+    message: str | None = None
+    enabled: bool | None = None
+    interval_minutes: int | None = None
+    sources: list[str] = []
+    all_sources: list[str] = list(CRAWLER_SOURCES)
+    interval_choices: list[int] = [5, 10, 15, 20, 30, 60]
+    next_run_at: datetime | None = None
+    active_job_id: str | None = None
+    jobs: list[LiveCrawlerJob] = []
+
+
+class CrawlerRunAccepted(BaseModel):
+    id: str | None
+    status: str | None
+    sources: list[str]
+    message: str
+
+
+class SystemRun(BaseModel):
+    run_id: int
+    status: str
+    step: str | None = None
+    started_at: datetime
+    finished_at: datetime | None
+    seconds: float | None
+    trigger: str | None = None
+    reason: str | None = Field(None, description="lý do bộ lập lịch chạy lượt này (after_crawl, retry_failed…)")
+    stats: dict[str, Any]
+    error: str | None
+
+
+class RagSchedulerStatus(BaseModel):
+    scheduler_running: bool = Field(description="luồng nền đang chạy trong tiến trình API này")
+    leader: bool = Field(description="giữ khoá advisory: bộ lập lịch duy nhất của DB")
+    started_at: datetime | None = None
+    last_check_at: datetime | None = None
+    next_check_at: datetime | None = None
+    last_decision: str | None = Field(None, description="mã lý do lần kiểm gần nhất (off, no_pending, waiting_crawl…)")
+    last_decision_error: str | None = None
+    consecutive_failures: int = 0
+
+
+class RagSyncBlock(BaseModel):
+    settings: RagSyncSettings
+    interval_choices: list[int] = list(RAG_SYNC_INTERVALS)
+    updated_at: datetime | None = None
+    updated_by: str | None = Field(None, description="tên hiển thị của quản trị viên đổi lần cuối")
+    env_enabled: bool = Field(description="RAG_AUTO_SYNC không tắt bộ lập lịch")
+    running: bool
+    trigger: str | None = None
+    pending_articles: int | None = Field(None, description="bài chờ NER/chunk/index; None nếu không đếm được")
+    without_ner: int | None = None
+    recent_runs: list[SystemRun]
+    last_error: str | None = None
+    dense_published: bool | None = Field(None, description="collection Qdrant đang publish (False: chatbot chỉ dùng "
+                                         "BM25 tới lượt đồng bộ thành công); None nếu không hỏi được Qdrant")
+    scheduler: RagSchedulerStatus
+
+
+class EventWorkerBlock(BaseModel):
+    settings: EventWorkerSettings
+    interval_choices: list[int] = list(EVENT_WORKER_INTERVALS)
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+    yaml_interval_seconds: float = Field(description="chu kỳ trong configs/pipeline.yaml (dùng khi chưa lưu cài đặt)")
+    worker_alive: bool | None = Field(None, description="có tiến trình worker đang giữ khoá trên DB này")
+    last_run: SystemRun | None = None
+
+
+class SystemSettings(BaseModel):
+    settings_available: bool = Field(description="DB đã áp migration 011 (system_settings)")
+    crawler: CrawlerSettings
+    rag_sync: RagSyncBlock
+    event_worker: EventWorkerBlock
+
+
+class RagSyncRunAccepted(BaseModel):
+    status: Literal["accepted", "already_running"]
+    message: str

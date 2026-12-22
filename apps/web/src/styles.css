@@ -53,6 +53,7 @@ img, svg { max-width: 100%; }
 /* ================================================================ khung trang */
 .page { max-width: 1200px; margin: 0 auto; width: 100%; padding: 30px 24px 72px; display: flex; flex-direction: column; gap: 26px; animation: page-in .42s var(--ease); }
 .page.narrow { max-width: 1040px; }
+.page > .page { padding: 0; max-width: none; }
 .split { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
 .split > .main { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
 .split > .side { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
@@ -298,6 +299,52 @@ textarea.field { resize: vertical; min-height: 88px; }
 .art-list .title { font-weight: 700; font-size: 16.5px; line-height: 1.35; color: var(--ink); }
 .art-list .title:hover { color: var(--indigo); }
 .art-list .title svg { vertical-align: -2px; margin-left: 3px; color: var(--muted-2); }
+
+/* ================================================================ ảnh bài báo (components/ArticleImage.tsx)
+   Khung tỉ lệ cố định lún nhẹ vào bề mặt; ảnh lỗi → chỉ còn nền trung tính. Ảnh là hotlink tới CDN của báo.
+   Trạng thái ảnh ở thuộc tính data-state (không dùng class: .ok/.error là class toàn cục). */
+.aimg { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.aimg-frame { position: relative; width: 100%; overflow: hidden; border-radius: var(--r); background: var(--row); box-shadow: var(--inset-sm); }
+.aimg-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; opacity: 0; transition: opacity .35s var(--ease); }
+.aimg-frame[data-state="ok"] img { opacity: 1; }
+.aimg-cap { font-size: 13.5px; line-height: 1.45; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.aimg-text { color: var(--ink-2); flex: 1 1 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.aimg-credit { font-weight: 700; color: var(--muted-2); }
+.aimg-cap a { font-weight: 700; }
+/* trang chủ: ảnh nhỏ bên phải mỗi hạng, ảnh lớn hơn cho hạng 1 */
+.section.has-img { grid-template-columns: 62px minmax(0, 1fr) 150px; }
+.section.lead.has-img { grid-template-columns: 62px minmax(0, 1fr) 190px; }
+.sec-thumb { align-self: start; }
+.sec-thumb .aimg-frame { border-radius: var(--r-sm); }
+/* danh sách sự kiện */
+.ev-body { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.event-item.has-img { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 8px 20px; align-items: start; }
+/* trang sự kiện: ảnh đầu trang cạnh tiêu đề */
+.ev-hero.has-img { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px); gap: 18px 28px; align-items: start; }
+/* bài trong sự kiện + danh sách bài: ảnh nhỏ bên phải */
+.art-list .body { flex: 1 1 auto; }
+.art-thumb { flex: none; width: 112px; align-self: flex-start; }
+.art-thumb .aimg-frame { border-radius: var(--r-sm); }
+.articles li.has-img { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 4px 16px; align-items: start; }
+.articles li.has-img > .art-thumb { grid-column: 2; grid-row: 1 / span 3; width: 100%; }
+/* trang chi tiết bài: thư viện ảnh; một ảnh thì rộng tối đa 640px; dòng nguồn ảnh ghi một lần */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 18px; margin: 6px 0 0; }
+.gallery.one { grid-template-columns: minmax(0, 640px); }
+.gallery-credit { font-size: 13.5px; margin-bottom: 6px; }
+@media (max-width: 900px) {
+  .ev-hero.has-img { grid-template-columns: minmax(0, 1fr); }   /* ảnh xuống dưới phần tiêu đề */
+}
+@media (max-width: 640px) {
+  /* trang chủ: chỉ hạng 1 có ảnh (rộng hết thẻ, trên cùng); các hạng sau giữ thẻ gọn, tiêu đề đủ rộng */
+  .section.has-img, .section.lead.has-img { grid-template-columns: 44px minmax(0, 1fr); }
+  .section:not(.lead) .sec-thumb { display: none; }
+  .section.lead.has-img .sec-thumb { grid-column: 1 / -1; grid-row: 1; }
+  /* danh sách sự kiện: ảnh lên đầu thẻ, rộng hết thẻ */
+  .event-item.has-img { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .event-item.has-img > .ev-img { order: -1; }
+  .art-thumb { width: 64px; }
+  .articles li.has-img { grid-template-columns: minmax(0, 1fr) 72px; gap: 4px 12px; }
+}
 .soft-panel { background: var(--surface); padding: 22px; border-radius: var(--r-lg); box-shadow: var(--raise); }
 .soft-panel h2 { font-size: 19px; margin-bottom: 6px; }
 .soft-panel p { font-size: 14.5px; color: var(--ink-2); margin-bottom: 14px; }
@@ -738,3 +785,107 @@ tbody tr:hover { background: var(--row); }
   .live-meter li .heat { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (prefers-reduced-motion: reduce) { .live-pulse.on { animation: none; } }
+
+/* ── Luồng hệ thống trực tiếp (/du-lieu/luong-he-thong) ── */
+.live-pulse.flow-pulse-warn { background: var(--warn); }
+.live-pulse.flow-pulse-bad { background: var(--danger); }
+.live-pulse.flow-pulse-off { background: var(--outline); animation: none; }
+.flow-svg { display: block; width: 100%; min-width: 720px; height: auto; font-family: var(--font); }
+.flow-branch-lbl { font-size: 11.5px; font-weight: 800; letter-spacing: .05em; fill: var(--muted); }
+.flow-edge { fill: none; stroke: var(--outline); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 8 6; }
+.flow-edge.ok { stroke: var(--ok); }
+.flow-edge.warn { stroke: var(--warn); }
+.flow-edge.bad { stroke: var(--danger); }
+.flow-edge.off { stroke: var(--outline); opacity: .75; }
+.flow-edge.flowing { animation: flow-dash 1.2s linear infinite; }
+@keyframes flow-dash { to { stroke-dashoffset: -28; } }
+.flow-arrow.ok { fill: var(--ok); }
+.flow-arrow.warn { fill: var(--warn); }
+.flow-arrow.bad { fill: var(--danger); }
+.flow-arrow.off { fill: var(--outline); }
+.flow-node { cursor: pointer; outline: none; }
+.flow-node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.8; filter: drop-shadow(3px 3px 4px var(--lo)) drop-shadow(-3px -3px 4px var(--hi)); transition: stroke .2s var(--ease); }
+.flow-node.ok rect { stroke: var(--ok); }
+.flow-node.warn rect { stroke: var(--warn-line); fill: var(--warn-bg); }
+.flow-node.bad rect { stroke: var(--danger-line); fill: var(--danger-bg); }
+.flow-node.off rect { stroke: var(--outline); stroke-dasharray: 5 4; }
+.flow-node:hover rect, .flow-node:focus-visible rect { stroke: var(--indigo); }
+.flow-node.on rect { stroke: var(--indigo); stroke-width: 3; stroke-dasharray: none; }
+.flow-node-title { font-size: 14.5px; font-weight: 800; fill: var(--ink); pointer-events: none; }
+.flow-node-sub { font-size: 12px; font-weight: 700; fill: var(--muted); pointer-events: none; }
+.flow-dot.ok { fill: var(--ok); }
+.flow-dot.warn { fill: var(--warn); }
+.flow-dot.bad { fill: var(--danger); }
+.flow-dot.off { fill: var(--outline); }
+.flow-legend-svg text { font-size: 12px; font-weight: 700; fill: var(--muted); }
+.flow-step-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.flow-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; min-height: 36px; border: 1px solid transparent; border-radius: 20px; background: var(--surface); box-shadow: var(--raise-sm); font-size: 13.5px; font-weight: 700; color: var(--ink-2); transition: box-shadow .2s var(--ease), color .18s; }
+.flow-chip:hover { color: var(--indigo); }
+.flow-chip.on { color: var(--indigo); box-shadow: var(--inset-sm); border-color: var(--indigo-soft); }
+.flow-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--outline); }
+.flow-chip-dot.ok { background: var(--ok); }
+.flow-chip-dot.warn { background: var(--warn); }
+.flow-chip-dot.bad { background: var(--danger); }
+.flow-detail { animation: fade .24s var(--ease); }
+.flow-subhead { font-size: 14.5px; font-weight: 800; color: var(--ink); margin: 0; }
+.flow-banner { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: var(--r-sm); font-size: 13.5px; font-weight: 700; margin: 0 0 12px; }
+.flow-banner svg { flex: none; margin-top: 2px; }
+.flow-banner.warn { background: var(--warn-bg); color: var(--warn); }
+.flow-banner.bad { background: var(--danger-bg); color: var(--danger); }
+.flow-chart-box { padding: 14px 16px; border-radius: var(--r); box-shadow: var(--inset-sm); margin-bottom: 14px; }
+.flow-chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.flow-chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.flow-chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.flow-chart-legend i.ok { background: var(--ok); }
+.flow-chart-legend i.warn { background: var(--warn); }
+.flow-chart-legend i.bad { background: var(--danger); }
+.flow-chart-legend i.wait { background: var(--surface); box-shadow: var(--inset-sm); }
+.flow-stack-chart, .flow-bar-chart { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.flow-stack-chart li, .flow-bar-chart li { display: grid; grid-template-columns: minmax(110px, 165px) minmax(0, 1fr) minmax(88px, auto); gap: 10px; align-items: center; font-size: 13.5px; }
+.flow-chart-lbl { font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-chart-val { text-align: right; color: var(--ink-2); white-space: nowrap; font-size: 13px; }
+.flow-stack-track { display: flex; height: 11px; border-radius: 6px; background: var(--surface); box-shadow: var(--inset-sm); overflow: hidden; }
+.flow-stack-track.lg { height: 14px; }
+.flow-stack-track > span { height: 100%; transition: width .35s var(--ease); }
+.flow-stack-track .seg-ok { background: var(--ok); }
+.flow-stack-track .seg-warn { background: var(--warn); }
+.flow-stack-track .seg-bad { background: var(--danger); }
+.flow-src-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.flow-src-card { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-radius: var(--r); box-shadow: var(--inset-sm); min-width: 0; }
+.flow-src-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.flow-src-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.flow-src-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-src-badge { flex: none; white-space: nowrap; }
+.flow-src-nums { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); }
+.flow-src-nums b { color: var(--ink); }
+.flow-src-err { display: flex; align-items: flex-start; gap: 5px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.flow-src-err svg { flex: none; margin-top: 2px; }
+.flow-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.flow-step-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r); box-shadow: var(--inset-sm); min-width: 0; }
+.flow-step-card.running { box-shadow: var(--raise-sm), inset 0 0 0 2px var(--indigo); }
+.flow-step-card.bad { box-shadow: var(--inset-sm), inset 0 0 0 1.5px var(--danger-line); }
+.flow-step-run { animation: live-pulse 1.8s ease-in-out infinite; }
+.flow-step-meta { display: flex; flex-direction: column; gap: 2px; color: var(--ink-2); }
+.flow-bar { display: block; height: 8px; border-radius: 5px; background: var(--surface); box-shadow: var(--inset-sm); overflow: hidden; position: relative; }
+.flow-fill { display: block; height: 100%; border-radius: inherit; background: var(--indigo); transition: width .35s var(--ease); }
+.flow-fill.ok { background: var(--ok); }
+.flow-fill.warn { background: var(--warn); }
+.flow-fill.running { background: var(--indigo); }
+.flow-fill.bad { background: var(--danger); }
+.flow-fill.indeterminate { width: 40%; animation: flow-indet 1.2s ease-in-out infinite; }
+@keyframes flow-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+.flow-kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 12px 0 0; }
+.flow-kpis > div { padding: 10px 14px; border-radius: var(--r); box-shadow: var(--inset-sm); }
+.flow-kpis dt { font-size: 12.5px; color: var(--muted); font-weight: 700; }
+.flow-kpis dd { margin: 2px 0 0; font-size: 18px; font-weight: 800; color: var(--ink); }
+@media (min-width: 960px) {
+  .flow-step-card:not(:last-child)::after { content: "→"; position: absolute; right: -15px; top: 50%; transform: translateY(-50%); color: var(--outline); font-weight: 800; }
+  .flow-step-card.running:not(:last-child)::after { color: var(--indigo); }
+}
+@media (max-width: 640px) {
+  .flow-stack-chart li, .flow-bar-chart li { grid-template-columns: minmax(0, 1fr) auto; }
+  .flow-stack-chart li .flow-stack-track, .flow-bar-chart li .flow-bar { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-edge.flowing, .flow-step-run, .flow-fill.indeterminate { animation: none !important; }
+}

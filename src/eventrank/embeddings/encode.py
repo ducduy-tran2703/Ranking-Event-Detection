@@ -50,7 +50,8 @@ def _save_cache(path: Path, vecs: dict[str, np.ndarray], key: str, how: str) -> 
 def encode(texts: dict[str, str], model_path: str, how: str, cache: str | Path | None = None,
            cache_key: str | None = None, chunk: int = 2000, batch_size: int = 16, max_seq_length: int = 256,
            encoder: Callable[[list[str]], np.ndarray] | None = None,
-           log: Callable[[str], None] = print) -> dict[str, np.ndarray]:
+           log: Callable[[str], None] = print,
+           on_progress: Callable[[int, int], None] | None = None) -> dict[str, np.ndarray]:
     """{article_id: văn bản thô} → {article_id: vector}. `encoder` (danh sách văn bản đã tiền xử lý → ma trận đã chuẩn
     hoá) chỉ để test; mặc định nạp SentenceTransformer trên CPU."""
     cache = Path(cache) if cache else None
@@ -73,7 +74,10 @@ def encode(texts: dict[str, str], model_path: str, how: str, cache: str | Path |
             vecs.update(zip(part, E, strict=True))
             if cache:
                 _save_cache(cache, vecs, key, how)
-            log(f"  {min(k + chunk, len(todo))}/{len(todo)}")
+            done = min(k + chunk, len(todo))
+            log(f"  {done}/{len(todo)}")
+            if on_progress is not None:
+                on_progress(done, len(todo))
         del model
         gc.collect()                                                 # máy 7,6 GB: không giữ mô hình sau khi xong
     return {i: vecs[i] for i in texts}

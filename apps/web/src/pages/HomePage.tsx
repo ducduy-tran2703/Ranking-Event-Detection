@@ -5,6 +5,7 @@ import type { TrendItem, TrendTimes, Trending } from "../api/client";
 import { useEventStats, useEvents, useRunInfo, useTrendTimes, useTrending } from "../api/queries";
 import { ApiError } from "../api/client";
 import { urlHour } from "../api/prefetch";
+import { ArticleImage } from "../components/ArticleImage";
 import { EventErrorBox } from "../components/EventBits";
 import { IconBookmark, IconChevronLeft, IconChevronRight, IconSearch } from "../components/Icons";
 import { Empty, ErrorBox, Loading } from "../components/Status";
@@ -221,7 +222,8 @@ function Section({ item, index, max, t, day, open, onToggle }: {
   const panel = `chi-tiet-${item.event_id}`;
   const lead = index === 0;
   return (
-    <li className={`section${lead ? " lead" : ""}`} style={{ "--i": index } as CSSProperties} data-testid={lead ? "top-card" : undefined}>
+    <li className={`section${lead ? " lead" : ""}${item.image ? " has-img" : ""}`} style={{ "--i": index } as CSSProperties}
+        data-testid={lead ? "top-card" : undefined}>
       <div className="rank-well">
         <span className="n" aria-label={`Hạng ${item.hang}`}>{item.hang}</span>
       </div>
@@ -251,6 +253,12 @@ function Section({ item, index, max, t, day, open, onToggle }: {
           </div>
         </div>
       </div>
+      {item.image && (
+        <Link to={eventHref(item.event_id)} className="sec-thumb" tabIndex={-1} aria-hidden="true">
+          <ArticleImage url={item.image.url} alt={item.image.alt} caption={item.image.caption} title={item.ten}
+                        eager={lead} decorative />
+        </Link>
+      )}
     </li>
   );
 }

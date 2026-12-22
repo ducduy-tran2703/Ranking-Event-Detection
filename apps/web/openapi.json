@@ -1235,7 +1235,7 @@
     "/api/events/{event_id}": {
       "get": {
         "summary": "Event Detail",
-        "description": "Một sự kiện: các bài (kèm URL từ Silver nếu có), số bài + điểm xu hướng theo giờ trên toàn đời sống.",
+        "description": "Một sự kiện: các bài (kèm URL từ Silver nếu có, ảnh đầu của bài), ảnh đại diện, số bài + điểm xu hướng\ntheo giờ trên toàn đời sống.",
         "operationId": "event_detail_api_events__event_id__get",
         "parameters": [
           {
@@ -1294,7 +1294,7 @@
     "/api/auth/register": {
       "post": {
         "summary": "Register",
-        "description": "Tạo tài khoản + thư xác minh và đăng nhập luôn. Email đã có tài khoản: cùng phản hồi 204, không đăng nhập.",
+        "description": "Tạo tài khoản + thư xác minh, KHÔNG đăng nhập luôn (đăng nhập sau). Email mới hay đã có tài khoản: cùng phản hồi\n204, không cookie — không dò được email đã đăng ký. Quá REGISTER_PER_IP_HOUR lượt/giờ từ một IP → 429.",
         "operationId": "register_api_auth_register_post",
         "requestBody": {
           "content": {
@@ -2679,6 +2679,233 @@
           }
         }
       }
+    },
+    "/api/live/flow": {
+      "get": {
+        "tags": [
+          "Số liệu trực tiếp"
+        ],
+        "summary": "Flow",
+        "operationId": "flow_api_live_flow_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveFlow"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/system/settings": {
+      "get": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Get Settings",
+        "operationId": "get_settings_api_admin_system_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/system/settings/rag-sync": {
+      "put": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Put Rag Sync",
+        "operationId": "put_rag_sync_api_admin_system_settings_rag_sync_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RagSyncSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagSyncBlock"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/system/settings/event-worker": {
+      "put": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Put Event Worker",
+        "operationId": "put_event_worker_api_admin_system_settings_event_worker_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventWorkerSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventWorkerBlock"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/system/crawler/schedule": {
+      "patch": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Patch Crawler Schedule",
+        "operationId": "patch_crawler_schedule_api_admin_system_crawler_schedule_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlerScheduleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlerSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/system/crawler/run": {
+      "post": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Run Crawler",
+        "operationId": "run_crawler_api_admin_system_crawler_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlerRunBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlerRunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/system/rag-sync/run": {
+      "post": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Run Rag Sync",
+        "operationId": "run_rag_sync_api_admin_system_rag_sync_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagSyncRunAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2985,6 +3212,14 @@
               }
             ],
             "title": "Source File"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleImage"
+            },
+            "type": "array",
+            "title": "Images",
+            "default": []
           }
         },
         "type": "object",
@@ -3005,6 +3240,44 @@
           "source_file"
         ],
         "title": "ArticleDetail"
+      },
+      "ArticleImage": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "caption",
+          "alt"
+        ],
+        "title": "ArticleImage",
+        "description": "Ảnh trong bài: URL CDN của báo (web hotlink kèm referrerPolicy=\"no-referrer\"), chú thích, alt."
       },
       "ArticlePage": {
         "properties": {
@@ -3109,6 +3382,17 @@
           "url": {
             "type": "string",
             "title": "Url"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
           }
         },
         "type": "object",
@@ -3263,6 +3547,264 @@
           "new_password"
         ],
         "title": "ChangePasswordBody"
+      },
+      "CrawlerRunAccepted": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "sources",
+          "message"
+        ],
+        "title": "CrawlerRunAccepted"
+      },
+      "CrawlerRunBody": {
+        "properties": {
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "baochinhphu",
+                    "nhandan",
+                    "dantri",
+                    "qdnd",
+                    "tuoitre",
+                    "thanhnien",
+                    "vietnamnet",
+                    "vnexpress"
+                  ]
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources",
+            "description": "bỏ trống = theo lịch cào"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CrawlerRunBody"
+      },
+      "CrawlerScheduleBody": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  5,
+                  10,
+                  15,
+                  20,
+                  30,
+                  60
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "baochinhphu",
+                    "nhandan",
+                    "dantri",
+                    "qdnd",
+                    "tuoitre",
+                    "thanhnien",
+                    "vietnamnet",
+                    "vnexpress"
+                  ]
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CrawlerScheduleBody"
+      },
+      "CrawlerSettings": {
+        "properties": {
+          "reachable": {
+            "type": "boolean",
+            "title": "Reachable",
+            "description": "dịch vụ crawler có trả lời không; False thì các trường khác rỗng"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources",
+            "default": []
+          },
+          "all_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "All Sources",
+            "default": [
+              "baochinhphu",
+              "nhandan",
+              "dantri",
+              "qdnd",
+              "tuoitre",
+              "thanhnien",
+              "vietnamnet",
+              "vnexpress"
+            ]
+          },
+          "interval_choices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Interval Choices",
+            "default": [
+              5,
+              10,
+              15,
+              20,
+              30,
+              60
+            ]
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "active_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Job Id"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/LiveCrawlerJob"
+            },
+            "type": "array",
+            "title": "Jobs",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "reachable"
+        ],
+        "title": "CrawlerSettings"
       },
       "DateRange": {
         "properties": {
@@ -3424,6 +3966,17 @@
               }
             ],
             "title": "Url"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
           }
         },
         "type": "object",
@@ -3531,6 +4084,16 @@
             ],
             "title": "Chuyen Muc Chinh"
           },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "chuyen_muc": {
             "items": {
               "$ref": "#/components/schemas/CategoryN"
@@ -3580,6 +4143,59 @@
           "chuoi_bi_cat"
         ],
         "title": "EventDetail"
+      },
+      "EventImage": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt"
+          },
+          "article_id": {
+            "type": "string",
+            "title": "Article Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "article_title": {
+            "type": "string",
+            "title": "Article Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "caption",
+          "alt",
+          "article_id",
+          "source",
+          "article_title"
+        ],
+        "title": "EventImage",
+        "description": "Ảnh đại diện sự kiện: ảnh đầu của bài thành viên có ảnh và similarity cao nhất."
       },
       "EventMap": {
         "properties": {
@@ -3904,6 +4520,16 @@
               }
             ],
             "title": "Chuyen Muc Chinh"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3925,6 +4551,111 @@
           "chuyen_muc_chinh"
         ],
         "title": "EventSummary"
+      },
+      "EventWorkerBlock": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/EventWorkerSettings"
+          },
+          "interval_choices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Interval Choices",
+            "default": [
+              60,
+              120,
+              300,
+              600,
+              900,
+              1800,
+              3600
+            ]
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "yaml_interval_seconds": {
+            "type": "number",
+            "title": "Yaml Interval Seconds",
+            "description": "chu kỳ trong configs/pipeline.yaml (dùng khi chưa lưu cài đặt)"
+          },
+          "worker_alive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Alive",
+            "description": "có tiến trình worker đang giữ khoá trên DB này"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "yaml_interval_seconds"
+        ],
+        "title": "EventWorkerBlock"
+      },
+      "EventWorkerSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "enum": [
+              60,
+              120,
+              300,
+              600,
+              900,
+              1800,
+              3600
+            ],
+            "title": "Interval Seconds",
+            "default": 300
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EventWorkerSettings"
       },
       "FeedbackBody": {
         "properties": {
@@ -4792,6 +5523,588 @@
           "top"
         ],
         "title": "LiveEvents"
+      },
+      "LiveFlow": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "overall": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Overall"
+          },
+          "crawler": {
+            "$ref": "#/components/schemas/LiveFlowCrawler"
+          },
+          "postgres": {
+            "$ref": "#/components/schemas/LiveFlowPostgres"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/LiveFlowWorker"
+          },
+          "rag": {
+            "$ref": "#/components/schemas/LiveFlowRag"
+          },
+          "api": {
+            "$ref": "#/components/schemas/LiveFlowApi"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveFlowHost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "overall",
+          "crawler",
+          "postgres",
+          "worker",
+          "rag",
+          "api"
+        ],
+        "title": "LiveFlow"
+      },
+      "LiveFlowApi": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "data_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Version"
+          },
+          "reload_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reload Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "backend",
+          "data_version",
+          "reload_seconds"
+        ],
+        "title": "LiveFlowApi"
+      },
+      "LiveFlowCrawler": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "reachable": {
+            "type": "boolean",
+            "title": "Reachable"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "active_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Job Id"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/LiveCrawlerSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "reachable",
+          "stale",
+          "enabled",
+          "active_job_id",
+          "interval_minutes",
+          "next_run_at",
+          "sources"
+        ],
+        "title": "LiveFlowCrawler"
+      },
+      "LiveFlowHost": {
+        "properties": {
+          "ram_free_mb": {
+            "type": "integer",
+            "title": "Ram Free Mb"
+          },
+          "ram_total_mb": {
+            "type": "integer",
+            "title": "Ram Total Mb"
+          },
+          "swap_used_mb": {
+            "type": "integer",
+            "title": "Swap Used Mb"
+          },
+          "load_1m": {
+            "type": "number",
+            "title": "Load 1M"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ram_free_mb",
+          "ram_total_mb",
+          "swap_used_mb",
+          "load_1m"
+        ],
+        "title": "LiveFlowHost"
+      },
+      "LiveFlowPostgres": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "articles": {
+            "type": "integer",
+            "title": "Articles"
+          },
+          "new_1h": {
+            "type": "integer",
+            "title": "New 1H"
+          },
+          "events_open": {
+            "type": "integer",
+            "title": "Events Open"
+          },
+          "last_crawled": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Crawled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "articles",
+          "new_1h",
+          "events_open",
+          "last_crawled"
+        ],
+        "title": "LiveFlowPostgres"
+      },
+      "LiveFlowRag": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "qdrant_ok": {
+            "type": "boolean",
+            "title": "Qdrant Ok"
+          },
+          "bm25_ok": {
+            "type": "boolean",
+            "title": "Bm25 Ok"
+          },
+          "auto_sync_enabled": {
+            "type": "boolean",
+            "title": "Auto Sync Enabled"
+          },
+          "sync_running": {
+            "type": "boolean",
+            "title": "Sync Running"
+          },
+          "rag_articles": {
+            "type": "integer",
+            "title": "Rag Articles"
+          },
+          "rag_chunks": {
+            "type": "integer",
+            "title": "Rag Chunks"
+          },
+          "pending_articles": {
+            "type": "integer",
+            "title": "Pending Articles"
+          },
+          "last_sync_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Status"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "qdrant_ok",
+          "bm25_ok",
+          "auto_sync_enabled",
+          "sync_running",
+          "rag_articles",
+          "rag_chunks",
+          "pending_articles",
+          "last_sync_status",
+          "last_sync_at",
+          "warning"
+        ],
+        "title": "LiveFlowRag"
+      },
+      "LiveFlowWorker": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "alive": {
+            "type": "boolean",
+            "title": "Alive"
+          },
+          "active_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Step"
+          },
+          "last_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Step"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "pending_embed": {
+            "type": "integer",
+            "title": "Pending Embed",
+            "default": 0
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LiveFlowWorkerStep"
+            },
+            "type": "array",
+            "title": "Steps",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "alive",
+          "active_step",
+          "last_step",
+          "last_status",
+          "last_at",
+          "last_error"
+        ],
+        "title": "LiveFlowWorker"
+      },
+      "LiveFlowWorkerStep": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "embed",
+              "recluster",
+              "name",
+              "trend"
+            ],
+            "title": "Step"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "default": false
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "status"
+        ],
+        "title": "LiveFlowWorkerStep"
       },
       "LiveHourSeries": {
         "properties": {
@@ -6398,6 +7711,14 @@
             "type": "array",
             "title": "Problems"
           },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
           "snapshot": {
             "anyOf": [
               {
@@ -7148,6 +8469,292 @@
         ],
         "title": "RAGSyncStatus"
       },
+      "RagSchedulerStatus": {
+        "properties": {
+          "scheduler_running": {
+            "type": "boolean",
+            "title": "Scheduler Running",
+            "description": "luồng nền đang chạy trong tiến trình API này"
+          },
+          "leader": {
+            "type": "boolean",
+            "title": "Leader",
+            "description": "giữ khoá advisory: bộ lập lịch duy nhất của DB"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "last_check_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check At"
+          },
+          "next_check_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Check At"
+          },
+          "last_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Decision",
+            "description": "mã lý do lần kiểm gần nhất (off, no_pending, waiting_crawl…)"
+          },
+          "last_decision_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Decision Error"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "scheduler_running",
+          "leader"
+        ],
+        "title": "RagSchedulerStatus"
+      },
+      "RagSyncBlock": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/RagSyncSettings"
+          },
+          "interval_choices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Interval Choices",
+            "default": [
+              15,
+              30,
+              60,
+              120,
+              240,
+              360,
+              720,
+              1440
+            ]
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By",
+            "description": "tên hiển thị của quản trị viên đổi lần cuối"
+          },
+          "env_enabled": {
+            "type": "boolean",
+            "title": "Env Enabled",
+            "description": "RAG_AUTO_SYNC không tắt bộ lập lịch"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          },
+          "pending_articles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Articles",
+            "description": "bài chờ NER/chunk/index; None nếu không đếm được"
+          },
+          "without_ner": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Without Ner"
+          },
+          "recent_runs": {
+            "items": {
+              "$ref": "#/components/schemas/SystemRun"
+            },
+            "type": "array",
+            "title": "Recent Runs"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "dense_published": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dense Published",
+            "description": "collection Qdrant đang publish (False: chatbot chỉ dùng BM25 tới lượt đồng bộ thành công); None nếu không hỏi được Qdrant"
+          },
+          "scheduler": {
+            "$ref": "#/components/schemas/RagSchedulerStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "env_enabled",
+          "running",
+          "recent_runs",
+          "scheduler"
+        ],
+        "title": "RagSyncBlock"
+      },
+      "RagSyncRunAccepted": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "already_running"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "RagSyncRunAccepted"
+      },
+      "RagSyncSettings": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "after_crawl",
+              "interval",
+              "off"
+            ],
+            "title": "Mode",
+            "default": "after_crawl"
+          },
+          "interval_minutes": {
+            "type": "integer",
+            "enum": [
+              15,
+              30,
+              60,
+              120,
+              240,
+              360,
+              720,
+              1440
+            ],
+            "title": "Interval Minutes",
+            "default": 60
+          },
+          "max_articles_per_run": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 10.0,
+            "title": "Max Articles Per Run",
+            "default": 200
+          },
+          "min_mem_available_mb": {
+            "type": "integer",
+            "maximum": 16384.0,
+            "minimum": 0.0,
+            "title": "Min Mem Available Mb",
+            "default": 1500
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RagSyncSettings",
+        "description": "Khối cài đặt `rag_sync` (bảng `system_settings`)."
+      },
       "RawSourceValue": {
         "properties": {
           "source_raw": {
@@ -7757,6 +9364,133 @@
         ],
         "title": "SubscriptionBody"
       },
+      "SystemRun": {
+        "properties": {
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "lý do bộ lập lịch chạy lượt này (after_crawl, retry_failed…)"
+          },
+          "stats": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Stats"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "status",
+          "started_at",
+          "finished_at",
+          "seconds",
+          "stats",
+          "error"
+        ],
+        "title": "SystemRun"
+      },
+      "SystemSettings": {
+        "properties": {
+          "settings_available": {
+            "type": "boolean",
+            "title": "Settings Available",
+            "description": "DB đã áp migration 011 (system_settings)"
+          },
+          "crawler": {
+            "$ref": "#/components/schemas/CrawlerSettings"
+          },
+          "rag_sync": {
+            "$ref": "#/components/schemas/RagSyncBlock"
+          },
+          "event_worker": {
+            "$ref": "#/components/schemas/EventWorkerBlock"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings_available",
+          "crawler",
+          "rag_sync",
+          "event_worker"
+        ],
+        "title": "SystemSettings"
+      },
       "TimelinePoint": {
         "properties": {
           "bucket": {
@@ -7881,6 +9615,16 @@
           "first_seen": {
             "type": "string",
             "title": "First Seen"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

@@ -28,6 +28,7 @@ Silver cũ ──► ingest replay (đồng hồ giả lập, app_clock) ──�
 | `sources` | `source` (viết thường, không dấu) | tên hiển thị, homepage, `enabled`, `crawler` ("module:Lớp"), ghi chú. Nạp từ `configs/sources.yaml` |
 | `articles` | `article_id = sha256(url)`; `url` UNIQUE | đúng 9 trường hợp đồng 5.3 + `crawled_at` (lần đầu vào DB, không đổi), `updated_at` (lần cuối nội dung đổi), `ingested_via` (`import_jsonl` / `replay` / `crawler:<tên>`), `parser_version`, `content_hash`, `quality_flags text[]`, `dup_group_id` (giai đoạn sau). Chỉ mục `published_at`, `(source, published_at)`, `updated_at` |
 | `crawl_runs` | `run_id` | mỗi lần một crawler (hoặc một lần import) chạy cho một báo: giờ bắt đầu/kết thúc, `status` (`running`/`ok`/`failed`/`blocked`), `n_seen/n_new/n_updated/n_unchanged/n_rejected`, `reject_reasons` (jsonb), `error` |
+| `article_images`, `article_image_scans` | `(article_id, position)`; `article_id` | ảnh bài báo (URL CDN + chú thích) và lần quét ảnh — migration 012, xem [anh-bai-bao.md](anh-bai-bao.md) |
 | `app_clock` | một dòng | `mode` `real`/`replay`, `sim_now`, `speed`. Hàm SQL `app_now()` = "bây giờ" của hệ thống |
 | `schema_migrations` | tên file | sha256 + thời điểm áp (do `eventrank.common.db` quản lý) |
 

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.main import create_app
+from eventrank.accounts import cli
 from eventrank.serving.live_stats import HOURS, group_rounds
 
 T0 = datetime(2026, 11, 10, 7, 0, tzinfo=UTC)
@@ -72,9 +73,12 @@ def client(pg_conn, pg_url, store):
                                  ("name", 14, {"n_generated": 1}), ("trend", 13, {"n_rows": 4})]:
         c.execute("INSERT INTO worker_runs (step, started_at, finished_at, status, stats) VALUES (%s, %s, %s, 'ok', %s)",
                   (step, now - timedelta(minutes=minutes), now - timedelta(minutes=minutes - 0.5), json.dumps(stats)))
+    cli.create_user(c, "admin@test", "Admin", "mat-khau-dai-123", "admin")
     app = create_app(store, None, db_url=pg_url)
     app.state.crawler_url = "http://127.0.0.1:9"           # không có crawler → phần crawler là null
     with TestClient(app) as tc:
+        assert tc.get("/api/live/overview").status_code == 401
+        assert tc.post("/api/auth/login", json={"email": "admin@test", "password": "mat-khau-dai-123"}).status_code == 200
         yield tc
     if app.state.db_pool is not None:
         app.state.db_pool.close()
@@ -121,3 +125,13 @@ def test_live_overview_is_cached(client, pg_conn):
     assert client.get("/api/live/overview").json()["totals"]["articles"] == 3
     _article(pg_conn, "qdnd", "https://qdnd.vn/moi", datetime.now(UTC), datetime.now(UTC))
     assert client.get("/api/live/overview").json()["totals"]["articles"] == 3     # còn trong 15 s đệm
+
+
+@pytest.mark.parametrize("sched,jobs", [(["mảng"], {"items": []}), ({"enabled": True}, "chuỗi"),
+                                        ({"enabled": True}, {"items": ["x", {"results": ["y"]}]})])
+def test_crawler_tra_du_lieu_la_khong_lam_hong(monkeypatch, sched, jobs):
+    """Bộ lập lịch RAG gọi crawler_status mỗi vòng: dữ liệu lạ không được ném lỗi (mỗi vòng sẽ thành failed)."""
+    from eventrank.serving import live_stats
+    monkeypatch.setattr(live_stats, "_http_json", lambda url, timeout: sched if "schedule" in url else jobs)
+    got = live_stats.crawler_status("http://crawler.test")
+    assert got is None or (got["jobs"] == [] or got["jobs"][0]["sources"] == [])
