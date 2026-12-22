@@ -145,6 +145,15 @@ def _step(conn: psycopg.Connection, name: str, cfg: WorkerConfig, now: datetime)
                  (Jsonb(stats), run_id))
 
 
+def _report_progress(conn: psycopg.Connection, run_id: int, done: int, total: int, **extra: Any) -> None:
+    """Cập nhật tiến độ đang chạy vào `worker_runs.stats` (autocommit → API đọc thấy ngay). Lỗi DB bỏ qua."""
+    try:
+        conn.execute("UPDATE worker_runs SET stats = %s WHERE run_id = %s",
+                     (Jsonb({"done": done, "total": total, **extra}), run_id))
+    except psycopg.Error:
+        pass
+
+
 # ---------------------------------------------------------------------- embedding
 def embed_pending(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, encoder=None,
                   logf: Callable[[str], None] = print) -> int:
@@ -156,11 +165,13 @@ def embed_pending(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, en
         f"WHERE e.article_id IS NULL AND {_PENDING}", _pending_params(cfg, now, mv=mv)).fetchall()
     if not rows:
         return 0
-    with _step(conn, "embed", cfg, now) as (_, stats):
+    with _step(conn, "embed", cfg, now) as (run_id, stats):
+        _report_progress(conn, run_id, 0, len(rows))
         model = ROOT / cfg.cluster["model"]
         vec = encode({aid: head_text(clustering._clean(t), clustering._clean(s)) for aid, t, s in rows},
                      str(model) if model.exists() else cfg.cluster["model"], cfg.cluster["prep"],
-                     encoder=encoder, log=logf)
+                     chunk=64, encoder=encoder, log=logf,
+                     on_progress=lambda d, t: _report_progress(conn, run_id, d, t))
         stats["n_articles"] = write_embeddings(conn, mv, vec)
     return len(rows)
 
@@ -419,10 +430,14 @@ def name_events(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, gene
                      "articles": [{"id": x[1], "t": x[2].astimezone(ES.VN).isoformat(), "source": x[3],
                                    "title": _PREFIX.sub("", clustering._clean(x[4])), "sapo": clustering._clean(x[5]),
                                    "medoid": bool(x[6])} for x in xs]})
-    with _step(conn, "name", cfg, now) as (_, stats):
+    with _step(conn, "name", cfg, now) as (run_id, stats):
         cache = naming._path(cfg.naming["cache_dir"]) / f"{cfg.naming['naming_version']}.jsonl"
         prepared = naming.prepare(jobs, cfg.naming)
-        rows, info = naming.name_jobs(prepared, cfg.naming, generator, cache, logf) if prepared else ([], {})
+        _report_progress(conn, run_id, 0, len(prepared))
+        rows, info = (naming.name_jobs(
+            prepared, cfg.naming, generator, cache, logf,
+            on_progress=lambda d, t: _report_progress(conn, run_id, d, t, n_total_events=len(prepared)),
+        ) if prepared else ([], {}))
         src = {j["event_id"]: naming.src_hash(j["src"]) for j in prepared}
         with conn.transaction():
             for r in rows:

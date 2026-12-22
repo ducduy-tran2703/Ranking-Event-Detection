@@ -60,24 +60,26 @@ def _seed_errors(c):
 def test_khach_chi_thay_ten_lop_loi_admin_thay_du(app, pg_conn):
     _seed_errors(pg_conn)
     guest = TestClient(app)
-    g = guest.get("/api/live/overview").json()
+    assert guest.get("/api/live/overview").status_code == 401
+    user = _client_as(app, pg_conn, "editor", "bientap@example.com")
+    assert user.get("/api/live/overview").status_code == 403
+    admin = _client_as(app, pg_conn, "admin", "admin@example.com")
+    a = admin.get("/api/live/overview").json()
+    assert SECRET in a["worker"]["rounds"][0]["steps"]["embed"]["error"]
+    assert "10.9.8.7" in a["crawl_runs"][0]["error"] and "10.9.8.7" in a["sources"][0]["last_error"]
+    g = live_stats.public_view(a)
     assert g["worker"]["rounds"][0]["steps"]["embed"]["error"] == "FileNotFoundError"
     assert g["crawl_runs"][0]["error"] == "OperationalError"
     assert g["sources"][0]["last_error"] == "OperationalError"
-    admin = _client_as(app, pg_conn, "admin", "admin@example.com")
-    a = admin.get("/api/live/overview").json()                                    # trong 15 s đệm của khách
-    assert SECRET in a["worker"]["rounds"][0]["steps"]["embed"]["error"]
-    assert "10.9.8.7" in a["crawl_runs"][0]["error"] and "10.9.8.7" in a["sources"][0]["last_error"]
-    assert SECRET not in guest.get("/api/live/overview").text                     # admin vừa nạp đệm → khách vẫn ẩn
-    user = _client_as(app, pg_conn, "editor", "bientap@example.com")
-    assert SECRET not in user.get("/api/live/overview").text
 
 
 def test_loi_trong_job_crawler_cung_an_voi_khach(app, pg_conn, monkeypatch):
     job = {**JOB, "results": {"tuoitre": {**JOB["results"]["tuoitre"], "errors": [f"OSError: {SECRET}"]}}}
     monkeypatch.setattr(live_stats, "_http_json",
                         lambda url, timeout: SCHED if "schedule" in url else {"total": 1, "items": [job]})
-    g = TestClient(app).get("/api/live/overview").json()
+    admin = _client_as(app, pg_conn, "admin", "admin@example.com")
+    a = admin.get("/api/live/overview").json()
+    g = live_stats.public_view(a)
     src = g["crawler"]["jobs"][0]["sources"][0]
     assert src["errors"] == ["OSError"] and src["n_errors"] == 1
 
@@ -105,11 +107,12 @@ def test_cai_dat_he_thong_crawler_tra_sai_kieu_coi_nhu_khong_tra_loi(setup, pg_c
     assert r.json()["crawler"]["reachable"] in (True, False)
 
 
-def test_live_crawler_ngay_sai_coi_nhu_khong_tra_loi(app, monkeypatch):
+def test_live_crawler_ngay_sai_coi_nhu_khong_tra_loi(app, pg_conn, monkeypatch):
     monkeypatch.setattr(live_stats, "_http_json",
                         lambda url, timeout: {**SCHED, "next_run_at": "không phải ngày"} if "schedule" in url
                         else {"items": []})
-    r = TestClient(app, raise_server_exceptions=False).get("/api/live/overview")
+    admin = _client_as(app, pg_conn, "admin", "admin@example.com")
+    r = admin.get("/api/live/overview")
     assert r.status_code == 200 and r.json()["crawler"] is None
 
 

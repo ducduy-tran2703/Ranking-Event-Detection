@@ -959,6 +959,94 @@ class LiveOverview(BaseModel):
     crawler: LiveCrawler | None = Field(description="lịch cào từ dịch vụ crawler :8002; None nếu dịch vụ không trả lời")
 
 
+FlowStatus = Literal["ok", "warn", "bad", "off"]
+
+
+class LiveFlowCrawler(BaseModel):
+    status: FlowStatus
+    reachable: bool
+    stale: bool
+    enabled: bool
+    active_job_id: str | None
+    interval_minutes: int | None
+    next_run_at: datetime | None
+    sources: list[LiveCrawlerSource]
+
+
+class LiveFlowPostgres(BaseModel):
+    status: FlowStatus
+    articles: int
+    new_1h: int
+    events_open: int
+    last_crawled: datetime | None
+
+
+class LiveFlowWorkerStep(BaseModel):
+    step: Literal["embed", "recluster", "name", "trend"]
+    status: FlowStatus
+    running: bool = False
+    version: str | None = None
+    done: int | None = None
+    total: int | None = None
+    pct: float | None = None
+    seconds: float | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    summary: str | None = None
+    error: str | None = None
+
+
+class LiveFlowWorker(BaseModel):
+    status: FlowStatus
+    alive: bool
+    active_step: str | None
+    last_step: str | None
+    last_status: str | None
+    last_at: datetime | None
+    last_error: str | None
+    pending_embed: int = 0
+    steps: list[LiveFlowWorkerStep] = []
+
+
+class LiveFlowRag(BaseModel):
+    status: FlowStatus
+    qdrant_ok: bool
+    bm25_ok: bool
+    auto_sync_enabled: bool
+    sync_running: bool
+    rag_articles: int
+    rag_chunks: int
+    pending_articles: int
+    last_sync_status: str | None
+    last_sync_at: datetime | None
+    warning: str | None
+
+
+class LiveFlowApi(BaseModel):
+    status: FlowStatus
+    backend: str
+    data_version: int | None
+    reload_seconds: float | None
+
+
+class LiveFlowHost(BaseModel):
+    ram_free_mb: int
+    ram_total_mb: int
+    swap_used_mb: int
+    load_1m: float
+
+
+class LiveFlow(BaseModel):
+    generated_at: datetime
+    overall: FlowStatus
+    crawler: LiveFlowCrawler
+    postgres: LiveFlowPostgres
+    worker: LiveFlowWorker
+    rag: LiveFlowRag
+    api: LiveFlowApi
+    host: LiveFlowHost | None = None
+
+
 # ---------------------------------------------------------------------- cài đặt hệ thống (/api/admin/system)
 # Chỉ quản trị viên. Mô hình cài đặt RAG/worker lấy thẳng từ module sở hữu (một nguồn sự thật cho kiểm giá trị).
 # Lịch cào báo do dịch vụ crawler (:8002) giữ; API chỉ chuyển tiếp và kiểm lại cùng luật với api/schemas.py của crawler.

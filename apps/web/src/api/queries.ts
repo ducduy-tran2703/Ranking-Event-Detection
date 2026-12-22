@@ -87,6 +87,18 @@ export const useLiveOverview = (live: boolean) => {
   });
 };
 
+/** Luồng hệ thống nhẹ (API đệm 1,5 s). `intervalMs`: chu kỳ tải lại hoặc false để tạm dừng. */
+export const useLiveFlow = (intervalMs: number | false) => {
+  const role = useCurrentUser().data?.role ?? "guest";
+  return useQuery({
+    queryKey: ["live-flow", role],
+    queryFn: () => unwrap(api.GET("/api/live/flow")),
+    refetchInterval: intervalMs,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+};
+
 export const useFiles = () =>
   useQuery({ queryKey: ["files"], queryFn: () => unwrap(api.GET("/api/files")) });
 

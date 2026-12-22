@@ -36,9 +36,14 @@ def live(pg_conn, pg_url, store):
         app.state.db_pool.close()
 
 
+def _admin(app, pg_conn):
+    c = _login(app, pg_conn)
+    return TestClient(app, raise_server_exceptions=False, cookies=dict(c.cookies))
+
+
 def test_db_rong_van_200(live):
-    app, _ = live
-    r = TestClient(app).get("/api/live/overview")
+    app, c = live
+    r = _admin(app, c).get("/api/live/overview")
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["totals"]["articles"] == 0 and d["sources"] == [] and d["worker"]["rounds"] == []
@@ -53,7 +58,7 @@ def test_ngay_tuong_lai_rat_cu_va_buoc_dang_chay_khong_lam_hong(live):
     c.execute("INSERT INTO worker_runs (step, status) VALUES ('embed', 'running')")              # chưa xong
     c.execute("INSERT INTO worker_runs (step, status, stats) VALUES ('recluster', 'failed', '{}')")
     c.execute("INSERT INTO crawl_runs (source, crawler, status) VALUES ('qdnd', 'rss', 'running')")
-    r = TestClient(app).get("/api/live/overview")
+    r = _admin(app, c).get("/api/live/overview")
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["totals"]["articles"] == 2
@@ -68,9 +73,11 @@ def test_khach_khong_thay_loi_noi_bo(live):
               (f"FileNotFoundError: [Errno 2] No such file or directory: '{SECRET_PATH}'",))
     c.execute("INSERT INTO crawl_runs (source, crawler, status, finished_at, error) VALUES "
               "('qdnd', 'rss', 'failed', now(), %s)", (f"OperationalError: {SECRET_HOST}",))
-    r = TestClient(app).get("/api/live/overview")                                # khách, không cookie
-    assert r.status_code == 200
+    r = TestClient(app).get("/api/live/overview")                                # khách, không cookie → bị chặn 401
+    assert r.status_code == 401
     assert "/home/" not in r.text and "10.9.8.7" not in r.text
+    pub = live_stats.public_view(live_stats.live_overview(c))
+    assert "/home/" not in str(pub) and "10.9.8.7" not in str(pub)
 
 
 WEIRD_SCHED = [{**SCHED, "next_run_at": "không phải ngày"}]
@@ -81,9 +88,9 @@ WEIRD_JOBS = [{"total": 1, "items": [{**JOB, "id": 42}]},
 @pytest.mark.parametrize("sched,jobs", [(WEIRD_SCHED[0], {"items": []}),
                                         (SCHED, WEIRD_JOBS[0]), (SCHED, WEIRD_JOBS[1])])
 def test_live_crawler_tra_truong_sai_kieu_khong_500(live, monkeypatch, sched, jobs):
-    app, _ = live
+    app, c = live
     monkeypatch.setattr(live_stats, "_http_json", lambda url, timeout: sched if "schedule" in url else jobs)
-    r = TestClient(app, raise_server_exceptions=False).get("/api/live/overview")
+    r = _admin(app, c).get("/api/live/overview")
     assert r.status_code == 200
 
 

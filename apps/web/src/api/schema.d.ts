@@ -1131,6 +1131,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/live/flow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Flow */
+        get: operations["flow_api_live_flow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/system/settings": {
         parameters: {
             query?: never;
@@ -2108,6 +2125,182 @@ export interface components {
             categories: components["schemas"]["LiveCategory"][];
             /** Top */
             top: components["schemas"]["LiveTopEvent"][];
+        };
+        /** LiveFlow */
+        LiveFlow: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Overall
+             * @enum {string}
+             */
+            overall: "ok" | "warn" | "bad" | "off";
+            crawler: components["schemas"]["LiveFlowCrawler"];
+            postgres: components["schemas"]["LiveFlowPostgres"];
+            worker: components["schemas"]["LiveFlowWorker"];
+            rag: components["schemas"]["LiveFlowRag"];
+            api: components["schemas"]["LiveFlowApi"];
+            host?: components["schemas"]["LiveFlowHost"] | null;
+        };
+        /** LiveFlowApi */
+        LiveFlowApi: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "bad" | "off";
+            /** Backend */
+            backend: string;
+            /** Data Version */
+            data_version: number | null;
+            /** Reload Seconds */
+            reload_seconds: number | null;
+        };
+        /** LiveFlowCrawler */
+        LiveFlowCrawler: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "bad" | "off";
+            /** Reachable */
+            reachable: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Active Job Id */
+            active_job_id: string | null;
+            /** Interval Minutes */
+            interval_minutes: number | null;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Sources */
+            sources: components["schemas"]["LiveCrawlerSource"][];
+        };
+        /** LiveFlowHost */
+        LiveFlowHost: {
+            /** Ram Free Mb */
+            ram_free_mb: number;
+            /** Ram Total Mb */
+            ram_total_mb: number;
+            /** Swap Used Mb */
+            swap_used_mb: number;
+            /** Load 1M */
+            load_1m: number;
+        };
+        /** LiveFlowPostgres */
+        LiveFlowPostgres: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "bad" | "off";
+            /** Articles */
+            articles: number;
+            /** New 1H */
+            new_1h: number;
+            /** Events Open */
+            events_open: number;
+            /** Last Crawled */
+            last_crawled: string | null;
+        };
+        /** LiveFlowRag */
+        LiveFlowRag: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "bad" | "off";
+            /** Qdrant Ok */
+            qdrant_ok: boolean;
+            /** Bm25 Ok */
+            bm25_ok: boolean;
+            /** Auto Sync Enabled */
+            auto_sync_enabled: boolean;
+            /** Sync Running */
+            sync_running: boolean;
+            /** Rag Articles */
+            rag_articles: number;
+            /** Rag Chunks */
+            rag_chunks: number;
+            /** Pending Articles */
+            pending_articles: number;
+            /** Last Sync Status */
+            last_sync_status: string | null;
+            /** Last Sync At */
+            last_sync_at: string | null;
+            /** Warning */
+            warning: string | null;
+        };
+        /** LiveFlowWorker */
+        LiveFlowWorker: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "bad" | "off";
+            /** Alive */
+            alive: boolean;
+            /** Active Step */
+            active_step: string | null;
+            /** Last Step */
+            last_step: string | null;
+            /** Last Status */
+            last_status: string | null;
+            /** Last At */
+            last_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Pending Embed
+             * @default 0
+             */
+            pending_embed: number;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["LiveFlowWorkerStep"][];
+        };
+        /** LiveFlowWorkerStep */
+        LiveFlowWorkerStep: {
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "embed" | "recluster" | "name" | "trend";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "bad" | "off";
+            /**
+             * Running
+             * @default false
+             */
+            running: boolean;
+            /** Version */
+            version?: string | null;
+            /** Done */
+            done?: number | null;
+            /** Total */
+            total?: number | null;
+            /** Pct */
+            pct?: number | null;
+            /** Seconds */
+            seconds?: number | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /** Error */
+            error?: string | null;
         };
         /** LiveHourSeries */
         LiveHourSeries: {
@@ -5191,6 +5384,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveOverview"];
+                };
+            };
+        };
+    };
+    flow_api_live_flow_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveFlow"];
                 };
             };
         };

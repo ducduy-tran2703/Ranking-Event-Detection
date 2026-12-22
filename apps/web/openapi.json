@@ -2680,6 +2680,27 @@
         }
       }
     },
+    "/api/live/flow": {
+      "get": {
+        "tags": [
+          "Số liệu trực tiếp"
+        ],
+        "summary": "Flow",
+        "operationId": "flow_api_live_flow_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveFlow"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/system/settings": {
       "get": {
         "tags": [
@@ -5502,6 +5523,588 @@
           "top"
         ],
         "title": "LiveEvents"
+      },
+      "LiveFlow": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "overall": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Overall"
+          },
+          "crawler": {
+            "$ref": "#/components/schemas/LiveFlowCrawler"
+          },
+          "postgres": {
+            "$ref": "#/components/schemas/LiveFlowPostgres"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/LiveFlowWorker"
+          },
+          "rag": {
+            "$ref": "#/components/schemas/LiveFlowRag"
+          },
+          "api": {
+            "$ref": "#/components/schemas/LiveFlowApi"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveFlowHost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "overall",
+          "crawler",
+          "postgres",
+          "worker",
+          "rag",
+          "api"
+        ],
+        "title": "LiveFlow"
+      },
+      "LiveFlowApi": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "data_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Version"
+          },
+          "reload_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reload Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "backend",
+          "data_version",
+          "reload_seconds"
+        ],
+        "title": "LiveFlowApi"
+      },
+      "LiveFlowCrawler": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "reachable": {
+            "type": "boolean",
+            "title": "Reachable"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "active_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Job Id"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/LiveCrawlerSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "reachable",
+          "stale",
+          "enabled",
+          "active_job_id",
+          "interval_minutes",
+          "next_run_at",
+          "sources"
+        ],
+        "title": "LiveFlowCrawler"
+      },
+      "LiveFlowHost": {
+        "properties": {
+          "ram_free_mb": {
+            "type": "integer",
+            "title": "Ram Free Mb"
+          },
+          "ram_total_mb": {
+            "type": "integer",
+            "title": "Ram Total Mb"
+          },
+          "swap_used_mb": {
+            "type": "integer",
+            "title": "Swap Used Mb"
+          },
+          "load_1m": {
+            "type": "number",
+            "title": "Load 1M"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ram_free_mb",
+          "ram_total_mb",
+          "swap_used_mb",
+          "load_1m"
+        ],
+        "title": "LiveFlowHost"
+      },
+      "LiveFlowPostgres": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "articles": {
+            "type": "integer",
+            "title": "Articles"
+          },
+          "new_1h": {
+            "type": "integer",
+            "title": "New 1H"
+          },
+          "events_open": {
+            "type": "integer",
+            "title": "Events Open"
+          },
+          "last_crawled": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Crawled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "articles",
+          "new_1h",
+          "events_open",
+          "last_crawled"
+        ],
+        "title": "LiveFlowPostgres"
+      },
+      "LiveFlowRag": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "qdrant_ok": {
+            "type": "boolean",
+            "title": "Qdrant Ok"
+          },
+          "bm25_ok": {
+            "type": "boolean",
+            "title": "Bm25 Ok"
+          },
+          "auto_sync_enabled": {
+            "type": "boolean",
+            "title": "Auto Sync Enabled"
+          },
+          "sync_running": {
+            "type": "boolean",
+            "title": "Sync Running"
+          },
+          "rag_articles": {
+            "type": "integer",
+            "title": "Rag Articles"
+          },
+          "rag_chunks": {
+            "type": "integer",
+            "title": "Rag Chunks"
+          },
+          "pending_articles": {
+            "type": "integer",
+            "title": "Pending Articles"
+          },
+          "last_sync_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Status"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "qdrant_ok",
+          "bm25_ok",
+          "auto_sync_enabled",
+          "sync_running",
+          "rag_articles",
+          "rag_chunks",
+          "pending_articles",
+          "last_sync_status",
+          "last_sync_at",
+          "warning"
+        ],
+        "title": "LiveFlowRag"
+      },
+      "LiveFlowWorker": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "alive": {
+            "type": "boolean",
+            "title": "Alive"
+          },
+          "active_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Step"
+          },
+          "last_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Step"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "pending_embed": {
+            "type": "integer",
+            "title": "Pending Embed",
+            "default": 0
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LiveFlowWorkerStep"
+            },
+            "type": "array",
+            "title": "Steps",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "alive",
+          "active_step",
+          "last_step",
+          "last_status",
+          "last_at",
+          "last_error"
+        ],
+        "title": "LiveFlowWorker"
+      },
+      "LiveFlowWorkerStep": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "embed",
+              "recluster",
+              "name",
+              "trend"
+            ],
+            "title": "Step"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "off"
+            ],
+            "title": "Status"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "default": false
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "status"
+        ],
+        "title": "LiveFlowWorkerStep"
       },
       "LiveHourSeries": {
         "properties": {

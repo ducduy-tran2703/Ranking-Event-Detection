@@ -175,6 +175,7 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
                                           else f"Không nạp được kết quả pipeline sự kiện (xem log server). "
                                                f"{NO_RUN_MESSAGE}")
         reloader = EventReloader.start_if_db(app)
+        app.state.event_reloader = reloader
         start_rag_auto_sync(app)
         yield
         if reloader is not None:
@@ -192,6 +193,7 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
     app.state.store = store
     app.state.events = events
     app.state.events_error = None
+    app.state.event_reloader = None
     app.state.db_url = db_url
     app.state.db_pool = None
     app.state.rag_worker = None             # worker hỏi đáp, tạo lười (apps/api/rag_chat.py)

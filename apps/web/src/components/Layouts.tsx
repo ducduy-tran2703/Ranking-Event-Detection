@@ -21,7 +21,6 @@ function Footer() {
         <span>Nguồn: {sources.join(", ")}</span>
         <span>Chỉ hiện tiêu đề và liên kết tới bài gốc</span>
         <span>Tên sự kiện do mô hình ViT5 tự sinh, có thể sai</span>
-        <Link to="/du-lieu/mo-hinh">Về các mô hình</Link>
       </div>
     </footer>
   );

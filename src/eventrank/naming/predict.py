@@ -216,7 +216,8 @@ def migrate_cache(jobs: list[dict], cfg: dict, cache: Path, log: Callable[[str],
 
 
 def name_jobs(jobs: list[dict], cfg: dict, generator: Generator | None = None, cache: Path | None = None,
-              log: Callable[[str], None] = print) -> tuple[list[dict], dict]:
+              log: Callable[[str], None] = print,
+              on_progress: Callable[[int, int], None] | None = None) -> tuple[list[dict], dict]:
     """Đặt tên cho các việc; trả (dòng ten_su_kien theo thứ tự `jobs`, thống kê)."""
     version, bs, ghash = cfg["naming_version"], int(cfg["batch_size"]), gen_hash(cfg)
     done = _load_cache(cache, version, ghash) if cache else {}
@@ -244,6 +245,8 @@ def name_jobs(jobs: list[dict], cfg: dict, generator: Generator | None = None, c
             f = stack.enter_context(open(cache, "a", encoding="utf-8")) if cache else None
             if own is not None:
                 stack.callback(own.close)                            # giải phóng mô hình kể cả khi bị ngắt
+            if on_progress is not None:
+                on_progress(0, len(todo))
             for k in range(0, len(todo), bs):
                 part = todo[k:k + bs]
                 outs = generator([j["src"] for j in part])
@@ -254,6 +257,8 @@ def name_jobs(jobs: list[dict], cfg: dict, generator: Generator | None = None, c
                 if f:
                     f.flush()
                 n = min(k + bs, len(todo))
+                if on_progress is not None:
+                    on_progress(n, len(todo))
                 if n == len(todo) or (k // bs) % 10 == 0:
                     sec = time.perf_counter() - t0
                     log(f"  {n}/{len(todo)} cụm · {sec / n:.2f} s/cụm · còn ~{(len(todo) - n) * sec / n / 60:.0f} phút")

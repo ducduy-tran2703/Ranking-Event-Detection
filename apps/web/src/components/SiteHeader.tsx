@@ -10,7 +10,6 @@ const NAV = [
   { to: "/events", label: "Sự kiện" },
   { to: "/chuyen-muc", label: "Chuyên mục" },
   { to: "/hoi-dap", label: "Hỏi đáp" },
-  { to: "/du-lieu", label: "Dữ liệu & mô hình" },
 ];
 
 function Brand({ sub }: { sub?: boolean }) {
