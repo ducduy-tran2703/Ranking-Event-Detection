@@ -7,6 +7,7 @@ import { prefetchRoute } from "../api/prefetch";
 import { useRunInfo } from "../api/queries";
 import { sourceName, DEFAULT_SOURCES } from "../lib/sources";
 import { loginHref } from "../lib/routes";
+import { ChatWidget } from "./ChatWidget";
 import { RouteErrorBoundary } from "./ErrorBoundary";
 import { IconAlert } from "./Icons";
 import { AdminHeader, SimpleHeader, SiteHeader } from "./SiteHeader";
@@ -96,6 +97,7 @@ export function PublicLayout() {
         <RouteErrorBoundary><Suspense fallback={<PageFallback />}><Outlet /></Suspense></RouteErrorBoundary>
       </main>
       <Footer />
+      <ChatWidget />
     </>
   );
 }
