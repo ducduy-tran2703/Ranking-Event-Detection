@@ -29,6 +29,7 @@ export function ChatPage() {
   const { conversationId } = useParams();
   const id = conversationId && /^\d+$/.test(conversationId) ? Number(conversationId) : null;
   const { data: user, isPending: userPending } = useCurrentUser();
+  const isAdmin = user?.role === "admin";
   const status = useRagStatus();
   const loc = useLocation();
 
@@ -42,10 +43,10 @@ export function ChatPage() {
         <section className="chat-main card" aria-label="Hỏi đáp">
           {!user ? (
             <div className="chat-thread guest">
-              <Welcome status={status.data}>
+              <Welcome status={status.data} isAdmin={isAdmin}>
                 <div className="info-box">
                   <h2>Đăng nhập để đặt câu hỏi</h2>
-                  <p className="muted">Mỗi câu hỏi chạy mô hình ngôn ngữ trên GPU, nên chỉ thành viên đã đăng nhập mới hỏi được.</p>
+                  <p className="muted">Đăng nhập để đặt câu hỏi và tra cứu nhanh diễn biến sự kiện kèm trích dẫn trực tiếp từ báo gốc.</p>
                   <div className="inline" style={{ marginTop: 10 }}>
                     <Link to={loginHref(loc.pathname + loc.search)} className="btn sm">Đăng nhập</Link>
                     <Link to="/register" className="btn-ghost sm">Tạo tài khoản</Link>
@@ -54,7 +55,7 @@ export function ChatPage() {
               </Welcome>
             </div>
           ) : (
-            <Conversation key={id ?? "moi"} id={id} status={status.data} statusError={status.error} />
+            <Conversation key={id ?? "moi"} id={id} status={status.data} statusError={status.error} isAdmin={isAdmin} />
           )}
         </section>
       </div>
@@ -119,7 +120,7 @@ function ChatSidebar({ activeId }: { activeId: number | null }) {
 }
 
 // ------------------------------------------------------------------ một cuộc trò chuyện
-function Conversation({ id, status, statusError }: { id: number | null; status?: RagStatus; statusError: unknown }) {
+function Conversation({ id, status, statusError, isAdmin }: { id: number | null; status?: RagStatus; statusError: unknown; isAdmin: boolean }) {
   const conv = useConversation(id);
   const ask = useAsk();
   const stop = useCancel();
@@ -183,7 +184,7 @@ function Conversation({ id, status, statusError }: { id: number | null; status?:
     <>
       <div className="chat-thread">
         {id == null ? (
-          <Welcome status={status}>
+          <Welcome status={status} isAdmin={isAdmin}>
             <div className="stack">
               <h2 className="small muted chat-label">Thử hỏi</h2>
               <div className="chips">
@@ -204,7 +205,7 @@ function Conversation({ id, status, statusError }: { id: number | null; status?:
             {messages.map((m) => (
               <li key={m.message_id} className="chat-turn">
                 <UserBubble m={m} />
-                <AssistantBubble m={m} onRetry={() => retry(m)} canRetry={!blocked} onStop={cancel} stopping={stop.isPending} />
+                <AssistantBubble m={m} onRetry={() => retry(m)} canRetry={!blocked} onStop={cancel} stopping={stop.isPending} isAdmin={isAdmin} />
               </li>
             ))}
           </ol>
@@ -220,7 +221,7 @@ function Conversation({ id, status, statusError }: { id: number | null; status?:
             <ul>{status.problems.map((p) => <li key={p}>{p}</li>)}</ul>
           </div>
         )}
-        {status && available && !!status.warnings?.length && (
+        {status && available && isAdmin && !!status.warnings?.length && (
           <p className="small muted" role="status">⚠ {status.warnings.join(" ")}</p>
         )}
         {showFilters && <FilterRow status={status} value={filters} onChange={setFilters} />}
@@ -256,33 +257,27 @@ function Conversation({ id, status, statusError }: { id: number | null; status?:
   );
 }
 
-function Welcome({ status, children }: { status?: RagStatus; children?: ReactNode }) {
+function Welcome({ status, isAdmin, children }: { status?: RagStatus; isAdmin: boolean; children?: ReactNode }) {
   const s = status?.snapshot;
   return (
     <div className="chat-welcome">
       <h1>Hỏi đáp tin tức</h1>
       <p className="muted">
-        Đặt câu hỏi bằng tiếng Việt về các sự kiện trong kho tin. Hệ thống tìm các đoạn báo liên quan (theo từ khoá và theo nghĩa),
-        rồi để mô hình ngôn ngữ trả lời <strong>chỉ dựa trên các đoạn đó</strong>. Mỗi ý trong câu trả lời có trích dẫn nguyên văn và
-        đường dẫn tới bài gốc.
+        Đặt câu hỏi bằng tiếng Việt về các sự kiện tin tức. Câu trả lời được tổng hợp <strong>chỉ từ các bài báo trong kho</strong>, kèm trích dẫn nguyên văn và liên kết tới bài gốc.
       </p>
       <ul className="chat-facts">
         {s && s.articles > 0 && (
-          <li>Kho: <strong className="tnum">{s.articles.toLocaleString("vi-VN")}</strong> bài từ {s.sources.length} báo;
-            tin mới nhất đăng ngày <strong>{fmtDate(s.to_date)}</strong> — không có tin sau ngày này.</li>
+          <li>Nguồn dữ liệu: <strong className="tnum">{s.articles.toLocaleString("vi-VN")}</strong> bài từ {s.sources.length} báo;
+            cập nhật đến ngày <strong>{fmtDate(s.to_date)}</strong>.</li>
         )}
-        {status?.single_turn === false ? (           // tool calling bật: nhớ vài lượt gần nhất, có tool đếm bài
-          <>
-            <li>Trợ lý <strong>nhớ vài câu gần nhất</strong> trong cùng cuộc trò chuyện, nên hỏi tiếp được (“còn báo khác thì sao?”).</li>
-            <li>Hỏi được cả câu đếm bài trong kho (bao nhiêu bài theo báo, chuyên mục, tên riêng, khoảng ngày) và tin nổi bật.</li>
-          </>
+        {status?.single_turn === false ? (
+          <li>Trợ lý <strong>nhớ ngữ cảnh các câu gần nhất</strong> trong cùng cuộc trò chuyện để bạn hỏi tiếp dễ dàng.</li>
         ) : (
-          <>
-            <li>Mỗi câu được trả lời <strong>riêng</strong>: trợ lý không nhớ câu trước, hãy hỏi đủ ý trong một câu.</li>
-            <li>Câu về “hôm nay”, “mới nhất” cần chọn khoảng ngày; câu thống kê toàn kho (bao nhiêu bài…) không hỗ trợ.</li>
-          </>
+          <li>Mỗi câu được trả lời độc lập — hãy nêu rõ tên sự kiện, nhân vật hoặc khoảng thời gian.</li>
         )}
-        <li>Lần hỏi đầu sau một lúc không dùng, mô hình phải khởi động trên GPU nên có thể mất vài phút.</li>
+        {isAdmin && (
+          <li><span className="admin-chip">Quản trị</span> Lần hỏi đầu sau thời gian rảnh cần khởi động GPU Modal nên có thể mất vài phút.</li>
+        )}
       </ul>
       {children}
     </div>
@@ -358,8 +353,8 @@ function Elapsed({ since }: { since: string }) {
   return <span className="tnum">{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
 }
 
-function AssistantBubble({ m, onRetry, canRetry, onStop, stopping }: {
-  m: RagMessage; onRetry: () => void; canRetry: boolean; onStop: () => void; stopping: boolean;
+function AssistantBubble({ m, onRetry, canRetry, onStop, stopping, isAdmin }: {
+  m: RagMessage; onRetry: () => void; canRetry: boolean; onStop: () => void; stopping: boolean; isAdmin: boolean;
 }) {
   const stopBtn = (
     <button type="button" className="link-btn chat-stop-link" onClick={onStop} disabled={stopping}>
@@ -378,7 +373,11 @@ function AssistantBubble({ m, onRetry, canRetry, onStop, stopping }: {
     return (
       <div className="chat-bubble bot pending" role="status">
         <p><IconSpinner className="spin" /> Đang tìm trong kho tin và soạn câu trả lời… {m.started_at && <Elapsed since={m.started_at} />}</p>
-        <p className="small muted">Nếu mô hình vừa nghỉ, máy chủ cần khởi động GPU — lần đầu có thể mất vài phút. Bạn có thể rời trang và quay lại sau.</p>
+        <p className="small muted">
+          {isAdmin
+            ? "Nếu mô hình vừa nghỉ, máy chủ cần khởi động GPU — lần đầu có thể mất vài phút. Bạn có thể rời trang và quay lại sau."
+            : "Đang tổng hợp thông tin từ các bài báo — bạn có thể rời trang và quay lại xem kết quả sau."}
+        </p>
         {stopBtn}
       </div>
     );
@@ -416,7 +415,7 @@ function AssistantBubble({ m, onRetry, canRetry, onStop, stopping }: {
   return (
     <div className="chat-bubble bot">
       <AnswerText text={m.answer ?? ""} mid={m.message_id} />
-      {m.degraded && <p className="small"><span className="tag warn">Chỉ dùng một cách tìm ({m.retrieval_mode === "bm25_only" ? "từ khoá" : "theo nghĩa"})</span></p>}
+      {isAdmin && m.degraded && <p className="small"><span className="tag warn">Quản trị · Chỉ dùng một nhánh tìm ({m.retrieval_mode === "bm25_only" ? "BM25" : "Qdrant"})</span></p>}
       <Sources sources={m.sources} mid={m.message_id} />
       <Meta m={m} />
     </div>

@@ -13,14 +13,22 @@ import { AdminHeader, SimpleHeader, SiteHeader } from "./SiteHeader";
 import { Loading } from "./Status";
 
 function Footer() {
+  const { data: user } = useCurrentUser();
+  const isAdmin = user?.role === "admin";
   const run = useRunInfo();
+  const nSources = run.data?.nguon_bao.length || DEFAULT_SOURCES.length;
   const sources = (run.data?.nguon_bao.length ? run.data.nguon_bao : DEFAULT_SOURCES).map(sourceName);
   return (
     <footer className="site-footer">
       <div className="inner">
-        <span>Nguồn: {sources.join(", ")}</span>
-        <span>Chỉ hiện tiêu đề và liên kết tới bài gốc</span>
-        <span>Tên sự kiện do mô hình ViT5 tự sinh, có thể sai</span>
+        <span title={sources.join(", ")}>Tổng hợp từ {nSources} báo Việt Nam</span>
+        <span>Chỉ hiện tiêu đề và liên kết đọc trực tiếp trên báo gốc</span>
+        {isAdmin && (
+          <>
+            <span>Tên sự kiện sinh tự động bởi ViT5</span>
+            <Link to="/admin/du-lieu/mo-hinh">Về các mô hình</Link>
+          </>
+        )}
       </div>
     </footer>
   );

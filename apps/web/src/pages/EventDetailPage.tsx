@@ -11,8 +11,8 @@ import { ArticleImage } from "../components/ArticleImage";
 import { EventErrorBox, NameSourceBadge } from "../components/EventBits";
 import { HourBars } from "../components/HourBars";
 import { IconArrowLeft, IconBell, IconBookmark, IconExternal, IconFlag, IconLink } from "../components/Icons";
-import { SourceStrip } from "../components/SourceStrip";
 import { useToast } from "../components/Layouts";
+import { SourceStrip } from "../components/SourceStrip";
 import { Loading } from "../components/Status";
 import { fmtInt, fmtShort, vnClock } from "../lib/format";
 import { chatHref, loginHref } from "../lib/routes";
@@ -51,7 +51,7 @@ async function copyText(text: string): Promise<boolean> {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    try {                                                     // trình duyệt cũ / không phải ngữ cảnh an toàn
+    try {
       const ta = document.createElement("textarea");
       ta.value = text;
       ta.setAttribute("readonly", "");
@@ -71,6 +71,7 @@ async function copyText(text: string): Promise<boolean> {
 function EventBody({ data }: { data: EventDetail }) {
   const loc = useLocation();
   const { data: user } = useCurrentUser();
+  const isAdmin = user?.role === "admin";
   const follows = useFollows();
   const saved = useBookmarks();
   const toggleFollow = useToggleFollow();
@@ -79,10 +80,12 @@ function EventBody({ data }: { data: EventDetail }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [chart, setChart] = useState<"diem" | "so_bai">("diem");
   const [allArticles, setAllArticles] = useState(false);
-  const [heroFailed, setHeroFailed] = useState<string | null>(null);   // URL ảnh đầu trang đã lỗi
+  const [heroFailed, setHeroFailed] = useState<string | null>(null);
 
-  const snap: Snapshot = { event_id: data.event_id, ten: data.ten, size: data.size, n_sources: data.n_sources,
-                           chuyen_muc: data.chuyen_muc_chinh };
+  const snap: Snapshot = {
+    event_id: data.event_id, ten: data.ten, size: data.size, n_sources: data.n_sources,
+    chuyen_muc: data.chuyen_muc_chinh,
+  };
   const isFollowing = !!follows.data?.some((f) => f.event_id === data.event_id);
   const isSaved = !!saved.data?.some((b) => b.event_id === data.event_id);
   const login = loginHref(loc.pathname);
@@ -106,66 +109,115 @@ function EventBody({ data }: { data: EventDetail }) {
             <Link to="/">Xu hướng</Link><span aria-hidden="true">/</span>
             <Link to="/events">Sự kiện</Link>
             {data.chuyen_muc_chinh && (
-              <><span aria-hidden="true">/</span>
-                <Link to={`/events?category=${encodeURIComponent(data.chuyen_muc_chinh)}`}>{data.chuyen_muc_chinh}</Link></>
+              <>
+                <span aria-hidden="true">/</span>
+                <Link to={`/events?category=${encodeURIComponent(data.chuyen_muc_chinh)}`}>{data.chuyen_muc_chinh}</Link>
+              </>
             )}
           </nav>
-          <div className="inline">
+
+          <div className="inline" style={{ gap: 8 }}>
             <span className="tag solid">{data.n_sources} báo cùng đưa tin</span>
-            <NameSourceBadge source={data.nguon_ten} long />
           </div>
+
           <h1 id="h-ev">{data.ten}</h1>
+
+          <p className="ed-hero-meta tnum">
+            <b>{fmtInt(data.size)}</b> bài báo · Diễn ra từ <span className="nowrap">{fmtShort(data.first_seen)}</span> đến{" "}
+            <span className="nowrap">{fmtShort(data.last_seen)}</span>
+          </p>
+
           <SourceStrip sources={data.sources} total={data.size} />
-          {data.ten_bi_an && (
-            <p className="small" style={{ color: "var(--warn)" }}>
-              Tên mô hình của sự kiện này đang ẩn (cửa sổ tập test đặt tên) — đang hiển thị tiêu đề bài đại diện.
-            </p>
+
+          {isAdmin && (
+            <div className="admin-panel-bar" role="note">
+              <span className="admin-chip">Quản trị</span>
+              <NameSourceBadge source={data.nguon_ten} long />
+              <span className="tnum">Hạng cao nhất: <b>{bestRank ? `#${bestRank}` : "—"}</b></span>
+              <span className="tnum">Top 10: <b>{data.so_gio_trong_top10} giờ</b></span>
+              <code>{data.event_id}</code>
+              {data.ten_bi_an && (
+                <span style={{ color: "var(--warn)", fontWeight: 600 }}>
+                  Tên mô hình đang ẩn (cửa sổ tập test) — hiển thị tiêu đề medoid.
+                </span>
+              )}
+            </div>
           )}
+
           <div className="inline" style={{ gap: 10 }}>
             {user ? (
-              <button type="button" className="btn" aria-pressed={isFollowing} disabled={toggleFollow.isPending}
-                      onClick={() => toggleFollow.mutate({ ev: snap, on: !isFollowing })}>
+              <button
+                type="button"
+                className="btn"
+                aria-pressed={isFollowing}
+                disabled={toggleFollow.isPending}
+                onClick={() => toggleFollow.mutate({ ev: snap, on: !isFollowing })}
+              >
                 <IconBell /> {isFollowing ? "Đang theo dõi" : "Theo dõi diễn biến"}
               </button>
             ) : (
               <Link to={login} className="btn"><IconBell /> Theo dõi diễn biến</Link>
             )}
             {user ? (
-              <button type="button" className="btn-ghost" aria-pressed={isSaved} disabled={toggleSave.isPending}
-                      onClick={() => toggleSave.mutate({ ev: snap, on: !isSaved })}>
+              <button
+                type="button"
+                className="btn-ghost"
+                aria-pressed={isSaved}
+                disabled={toggleSave.isPending}
+                onClick={() => toggleSave.mutate({ ev: snap, on: !isSaved })}
+              >
                 <IconBookmark /> {isSaved ? "Đã lưu" : "Lưu"}
               </button>
             ) : (
               <Link to={login} className="btn-ghost"><IconBookmark /> Lưu</Link>
             )}
+            <Link
+              to={chatHref({
+                q: `Diễn biến chính của sự kiện “${data.ten}” là gì?`,
+                from: vnClock(data.first_seen).date,
+                to: vnClock(data.last_seen).date,
+              })}
+              className="btn-ghost"
+            >
+              Hỏi về sự kiện này
+            </Link>
             <button type="button" className="btn-ghost" onClick={onCopy}><IconLink /> Sao chép liên kết</button>
-            <Link to={chatHref({ q: `Diễn biến chính của sự kiện “${data.ten}” là gì?`, from: vnClock(data.first_seen).date,
-                                to: vnClock(data.last_seen).date })} className="btn-ghost">Hỏi về sự kiện này</Link>
-            <button type="button" className="btn-ghost danger" aria-expanded={reportOpen} aria-controls="bao-sai"
-                    onClick={() => setReportOpen(!reportOpen)}><IconFlag /> Báo sai</button>
+            <button
+              type="button"
+              className="btn-ghost danger"
+              aria-expanded={reportOpen}
+              aria-controls="bao-sai"
+              onClick={() => setReportOpen(!reportOpen)}
+            >
+              <IconFlag /> Báo sai
+            </button>
           </div>
           {(toggleFollow.error || toggleSave.error) && (
             <p className="form-error" role="alert">
               {toggleFollow.error ? "Không đổi được theo dõi" : "Không lưu được"}: {(toggleFollow.error ?? toggleSave.error)!.message}
             </p>
           )}
-          <dl className="ev-stats">
-            <div className="stat"><dt>Số bài</dt><dd>{fmtInt(data.size)}</dd></div>
-            <div className="stat"><dt>Hạng cao nhất</dt><dd className="accent">{bestRank ? `#${bestRank}` : "—"}</dd></div>
-            <div className="stat"><dt>Giờ trong top 10</dt><dd>{data.so_gio_trong_top10}</dd></div>
-            <div className="stat"><dt>Diễn ra</dt><dd className="text"><span className="nowrap">{fmtShort(data.first_seen)}</span> đến <span className="nowrap">{fmtShort(data.last_seen)}</span></dd></div>
-          </dl>
         </div>
         {img && (
-          <ArticleImage className="ev-hero-img" url={img.url} alt={img.alt} caption={img.caption} title={data.ten}
-                        source={img.source} showCaption credit eager hideOnError
-                        onError={() => setHeroFailed(img.url)}
-                        extra={imgUrl && (
-                          <a href={imgUrl} target="_blank" rel="noopener noreferrer" data-testid="hero-img-source">
-                            Xem bài gốc<IconExternal size={14} />
-                            <span className="sr-only">: {img.article_title} (tab mới)</span>
-                          </a>
-                        )} />
+          <ArticleImage
+            className="ev-hero-img"
+            url={img.url}
+            alt={img.alt}
+            caption={img.caption}
+            title={data.ten}
+            source={img.source}
+            showCaption
+            credit
+            eager
+            hideOnError
+            onError={() => setHeroFailed(img.url)}
+            extra={imgUrl && (
+              <a href={imgUrl} target="_blank" rel="noopener noreferrer" data-testid="hero-img-source">
+                Xem bài gốc<IconExternal size={14} />
+                <span className="sr-only">: {img.article_title} (tab mới)</span>
+              </a>
+            )}
+          />
         )}
       </section>
 
@@ -173,22 +225,10 @@ function EventBody({ data }: { data: EventDetail }) {
 
       <div className="split">
         <div className="main">
-          <section aria-labelledby="h-chart" className="card rise" style={delay(.1)}>
-            <div className="row-between" style={{ marginBottom: 8 }}>
-              <h2 id="h-chart">{chart === "diem" ? "Độ nóng theo giờ" : "Số bài theo giờ"}</h2>
-              <div className="seg" role="group" aria-label="Chọn đại lượng">
-                <button type="button" aria-pressed={chart === "diem"} onClick={() => setChart("diem")}>Độ nóng</button>
-                <button type="button" aria-pressed={chart === "so_bai"} onClick={() => setChart("so_bai")}>Số bài</button>
-              </div>
-            </div>
-            <HourBars points={data.chuoi} kind={chart} />
-            {data.chuoi_bi_cat && <p className="hint">Sự kiện kéo dài — chỉ vẽ phần đầu.</p>}
-            <p className="hint">Điểm độ nóng là công thức (vận tốc đưa tin, mỗi bài giảm một nửa sau 3 giờ), chưa được đánh giá.</p>
-          </section>
-
-          <section aria-labelledby="h-arts" className="card rise" style={{ ...delay(.15), paddingBottom: 14 }}>
+          {/* Ưu tiên hàng đầu cho bạn đọc: danh sách bài viết theo dòng thời gian */}
+          <section aria-labelledby="h-arts" className="card rise" style={{ ...delay(.08), paddingBottom: 14 }}>
             <h2 id="h-arts" style={{ marginBottom: 4 }}>Diễn biến qua các bài viết</h2>
-            <p className="hint" style={{ marginBottom: 14 }}>Xếp theo giờ đăng. Mở bài để đọc trên trang của báo.</p>
+            <p className="hint" style={{ marginBottom: 14 }}>Xếp theo giờ đăng. Chọn tiêu đề để đọc trực tiếp trên báo gốc.</p>
             <ol className="art-list" data-testid="article-list">
               {arts.map((a) => {
                 const m = sourceMeta(a.source);
@@ -206,7 +246,7 @@ function EventBody({ data }: { data: EventDetail }) {
                       ) : (
                         <span className="title">{a.title || "(không có tiêu đề)"}</span>
                       )}
-                      {a.is_medoid && <span className="tag" style={{ alignSelf: "flex-start" }}>Bài đại diện</span>}
+                      {isAdmin && a.is_medoid && <span className="admin-chip" style={{ alignSelf: "flex-start", marginTop: 4 }}>Bài đại diện (medoid)</span>}
                     </div>
                     {a.thumbnail_url && (
                       <ArticleImage className="art-thumb" url={a.thumbnail_url} decorative />
@@ -216,49 +256,87 @@ function EventBody({ data }: { data: EventDetail }) {
               })}
             </ol>
             {data.bai.length > FIRST_ARTICLES && (
-              <button type="button" className="more-link" style={{ margin: "6px 0 0", width: "100%" }} aria-expanded={allArticles}
-                      onClick={() => setAllArticles(!allArticles)}>
+              <button
+                type="button"
+                className="more-link"
+                style={{ margin: "6px 0 0", width: "100%" }}
+                aria-expanded={allArticles}
+                onClick={() => setAllArticles(!allArticles)}
+              >
                 {allArticles ? "Thu gọn" : `Xem thêm ${data.bai.length - FIRST_ARTICLES} bài`}
               </button>
             )}
           </section>
+
+          {/* Chỉ quản trị viên: biểu đồ độ nóng và số bài theo giờ */}
+          {isAdmin && (
+            <section aria-labelledby="h-chart" className="card rise" style={delay(.14)}>
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <div className="inline" style={{ gap: 8 }}>
+                  <span className="admin-chip">Quản trị</span>
+                  <h2 id="h-chart">{chart === "diem" ? "Độ nóng theo giờ" : "Số bài theo giờ"}</h2>
+                </div>
+                <div className="seg" role="group" aria-label="Chọn đại lượng">
+                  <button type="button" aria-pressed={chart === "diem"} onClick={() => setChart("diem")}>Độ nóng</button>
+                  <button type="button" aria-pressed={chart === "so_bai"} onClick={() => setChart("so_bai")}>Số bài</button>
+                </div>
+              </div>
+              <HourBars points={data.chuoi} kind={chart} />
+              {data.chuoi_bi_cat && <p className="hint">Sự kiện kéo dài — chỉ vẽ phần đầu.</p>}
+              <p className="hint">Điểm độ nóng là công thức (vận tốc đưa tin, mỗi bài giảm một nửa sau 3 giờ), chưa được đánh giá.</p>
+            </section>
+          )}
         </div>
 
         <aside className="side">
-          <section aria-labelledby="h-src" className="card lift rise" style={delay(.2)}>
-            <h2 id="h-src" style={{ fontSize: 16, marginBottom: 14 }}>Báo đưa tin</h2>
+          <section aria-labelledby="h-src" className="card rise" style={delay(.16)}>
+            <h2 id="h-src" style={{ fontSize: 17, marginBottom: 14 }}>Báo đưa tin</h2>
             <ul className="src-bars">
               {data.sources.map((s) => (
                 <li key={s.source}>
                   <span>{sourceMeta(s.source).name}</span>
-                  <span className="track" aria-hidden="true"><span style={{ width: `${(s.n / maxN) * 100}%`, background: sourceMeta(s.source).fg }} /></span>
+                  <span className="track" aria-hidden="true">
+                    <span style={{ width: `${(s.n / maxN) * 100}%`, background: sourceMeta(s.source).fg }} />
+                  </span>
                   <span className="n" aria-label={`${s.n} bài`}>{s.n}</span>
                 </li>
               ))}
             </ul>
           </section>
-          {data.chuyen_muc.length > 0 && (
-            <section aria-labelledby="h-cat2" className="card lift rise" style={delay(.25)}>
-              <h2 id="h-cat2" style={{ fontSize: 16, marginBottom: 10 }}>Chuyên mục của các bài</h2>
+
+          {isAdmin && data.chuyen_muc.length > 0 && (
+            <section aria-labelledby="h-cat2" className="card rise" style={delay(.2)}>
+              <div className="inline" style={{ gap: 8, marginBottom: 10 }}>
+                <span className="admin-chip">Quản trị</span>
+                <h2 id="h-cat2" style={{ fontSize: 16 }}>Chuyên mục của các bài</h2>
+              </div>
               <div className="chips">
-                {data.chuyen_muc.map((c) => <span key={c.category} className="tag" style={{ fontSize: 13.5, padding: "6px 12px", fontWeight: 400 }}>
-                  {c.category} · <b>{c.n}</b></span>)}
+                {data.chuyen_muc.map((c) => (
+                  <span key={c.category} className="tag" style={{ fontSize: 13.5, padding: "5px 11px", fontWeight: 500 }}>
+                    {c.category} · <b>{c.n}</b>
+                  </span>
+                ))}
               </div>
             </section>
           )}
+
           <section aria-labelledby="h-follow" className="soft-panel">
             <h2 id="h-follow">Nhận tin khi có diễn biến mới</h2>
-            <p>Theo dõi để được báo khi sự kiện có thêm bài, thay vì phải tự quay lại kiểm tra.</p>
+            <p>Theo dõi để được báo ngay khi sự kiện có thêm bài viết mới.</p>
             {user ? (
-              <button type="button" className="btn white" aria-pressed={isFollowing} disabled={toggleFollow.isPending}
-                      onClick={() => toggleFollow.mutate({ ev: snap, on: !isFollowing })}>
+              <button
+                type="button"
+                className="btn"
+                aria-pressed={isFollowing}
+                disabled={toggleFollow.isPending}
+                onClick={() => toggleFollow.mutate({ ev: snap, on: !isFollowing })}
+              >
                 {isFollowing ? "Bỏ theo dõi" : "Theo dõi sự kiện này"}
               </button>
             ) : (
-              <Link to={login} className="btn white">Đăng nhập để theo dõi</Link>
+              <Link to={login} className="btn">Đăng nhập để theo dõi</Link>
             )}
-            {/* cùng lỗi đã có role=alert ở đầu trang; ở đây chỉ nhắc lại cạnh nút, không đọc lần hai */}
-            {toggleFollow.error && <p className="form-error">Không đổi được theo dõi: {toggleFollow.error.message}</p>}
+            {toggleFollow.error && <p className="form-error" role="alert">Không đổi được theo dõi: {toggleFollow.error.message}</p>}
           </section>
         </aside>
       </div>
@@ -298,8 +376,15 @@ function ReportForm({ data, onClose }: { data: EventDetail; onClose: () => void 
       </fieldset>
       <div className="field-group">
         <label htmlFor="report-note">Ghi chú (không bắt buộc)</label>
-        <textarea id="report-note" className="field" rows={3} maxLength={1000} placeholder="Ví dụ: tên đúng nên là…"
-                  value={note} onChange={(e) => setNote(e.target.value)} />
+        <textarea
+          id="report-note"
+          className="field"
+          rows={3}
+          maxLength={1000}
+          placeholder="Ví dụ: tên đúng nên là…"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
       </div>
       {submit.error && <p className="form-error" role="alert">Không gửi được: {submit.error.message}</p>}
       <div className="inline" style={{ gap: 10 }}>
