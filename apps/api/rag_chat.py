@@ -144,16 +144,17 @@ def get_profile(conn: Conn, user: User) -> dict[str, Any]:
 
 @router.put("/profile", response_model=schemas.RAGProfile)
 def put_profile(body: schemas.RAGProfileUpdate, conn: Conn, user: User) -> dict[str, Any]:
-    """Người dùng tự sửa hồ sơ (không cần xác nhận). Chuyên mục phải nằm trong danh sách cấu hình."""
+    """Người dùng tự sửa hồ sơ (không cần xác nhận). interests/dislikes là chủ đề tự do (≤ 40 ký tự/mục)."""
     fields = body.model_dump(exclude_unset=True)
-    if fields.get("interests") is not None:
-        known = {" ".join(c.casefold().split()): c for c in _categories()}
-        wrong = [c for c in fields["interests"] if " ".join(c.casefold().split()) not in known]
-        if wrong:
-            raise HTTPException(422, f"Chuyên mục không có trong danh sách: {', '.join(wrong)}")
-        fields["interests"] = list(dict.fromkeys(known[" ".join(c.casefold().split())] for c in fields["interests"]))
-    elif "interests" in fields:
-        fields["interests"] = []
+    cats = _categories()
+    for key in ("interests", "dislikes"):
+        if fields.get(key) is not None:
+            valid, invalid = P.normalize_topics(fields[key], cats)
+            if invalid:
+                raise HTTPException(422, f"Chủ đề không hợp lệ (rỗng, quá 40 ký tự hoặc chứa ký tự đặc biệt): {', '.join(invalid)}")
+            fields[key] = valid
+        elif key in fields:
+            fields[key] = []
     P.save_fields(conn, user.user_id, fields)
     return P.get_profile(conn, user.user_id)
 

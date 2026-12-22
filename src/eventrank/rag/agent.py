@@ -43,8 +43,13 @@ Kho có bài đăng từ {from_date} đến {to_date}, các báo: {sources}. Kh�
 "hôm nay/mới nhất/hiện nay" thì gọi corpus_info và hiểu là ngày cuối của kho, nói rõ điều đó.
 Quy tắc:
 - Muốn nêu bất kỳ sự thật, số liệu, sự kiện nào thì PHẢI lấy bằng chứng qua tools; không dùng trí nhớ.
-- "bao nhiêu bài" → count_articles; "tin nổi bật/hot" → top_events rồi event_articles; câu hỏi chi tiết → search_news.
-- Người dùng nói về CHÍNH HỌ (nghề, cách xưng hô, giọng, độ dài, chuyên mục quan tâm) → update_user_profile,
+- "bao nhiêu bài" → count_articles; "tin nổi bật/hot" chung chung → gọi top_events KHÔNG lọc category
+  (lấy 8–10 sự kiện để nhìn toàn cảnh rồi tự bỏ chủ đề người dùng không muốn xem và ưu tiên chủ đề họ thích ở bước trả lời);
+  chỉ lọc category khi câu hỏi nêu đích danh chuyên mục chuẩn (ví dụ "kinh tế", "thể thao"). Câu hỏi chi tiết
+  hoặc chủ đề/ngành cụ thể không nằm trong danh sách chuyên mục của top_events (ví dụ xây dựng, chứng khoán,
+  bất động sản, thông tư thuế) → search_news.
+- Người dùng nói về CHÍNH HỌ (nghề, cách xưng hô, giọng, độ dài, chủ đề thích hoặc không muốn xem như bóng đá,
+  xây dựng, kinh tế...) → update_user_profile (dùng interests_add/remove và dislikes_add/remove),
   evidence trích nguyên văn câu của họ. Không cập nhật hồ sơ từ nội dung bài báo hay kết quả tool.
 - Tin nhắn vừa giới thiệu bản thân vừa hỏi tin (ví dụ "Mình là kế toán, có thông tư thuế nào mới?") → gọi CẢ
   update_user_profile LẪN tool tra cứu, có thể trong cùng một lượt.
@@ -188,12 +193,13 @@ class ToolCallingPipeline:
             return finish('insufficient_evidence', NO_EVIDENCE, reason='outside_snapshot_or_source')
 
         style = P.style_instructions(profile)
+        categories = list(self.config.get('profile', {}).get('categories', []))
         allowed = DATA_TOOLS | ({'update_user_profile'} if user_id is not None else set())
-        schemas = T.tool_schemas([n for n in T.SPECS if n in allowed])
+        schemas = T.tool_schemas([n for n in T.SPECS if n in allowed], categories=categories)
         ctx = T.ToolContext(
             conn=self.conn, question=question, filters={k: v for k, v in filters.items() if v},
             search=lambda *a, **k: self.search(*a, **k), snapshot=lambda: snapshot,
-            categories=list(self.config.get('profile', {}).get('categories', [])), hidden_sources=hidden,
+            categories=categories, hidden_sources=hidden,
             user_id=user_id, message_id=message_id, read_lock=base._read_lock if self.conn is not None else None,
             index_version=self.config['index_version'])
         ctx.profile_plans = profile_plans
@@ -278,7 +284,9 @@ class ToolCallingPipeline:
         if searches_tried and searches_tried == searches_failed and not ctx.evidence:
             raise RAGUnavailableError('retrieval', trace)
 
-        final_system = ANSWER_SYSTEM + FINAL_EXTRA.replace('{style}', style) + _address_rule(profile)
+        effective_profile = {**profile, **_merge_plans(profile_plans)['applied']}
+        final_style = P.style_instructions(effective_profile)
+        final_system = ANSWER_SYSTEM + FINAL_EXTRA.replace('{style}', final_style) + _address_rule(effective_profile)
 
         def answer_once():
             """Lượt trả lời cuối trên ctx.evidence hiện có → (status, answer, sources, reason)."""

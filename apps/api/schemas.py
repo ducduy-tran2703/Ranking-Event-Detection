@@ -733,7 +733,8 @@ class RAGProfile(BaseModel):
     tone: RAGTone | None
     answer_length: RAGLength | None
     interests: list[str]
-    pending: dict[str, Any]          # thay đổi nghề/nhóm chatbot suy ra, chờ người dùng xác nhận
+    dislikes: list[str]
+    pending: dict[str, Any]          # thay đổi nghề/nhóm chatbot suy ra (giữ tương thích ngược)
 
 
 class RAGProfileUpdate(BaseModel):
@@ -746,6 +747,7 @@ class RAGProfileUpdate(BaseModel):
     tone: RAGTone | None = None
     answer_length: RAGLength | None = None
     interests: list[str] | None = Field(default=None, max_length=10)
+    dislikes: list[str] | None = Field(default=None, max_length=10)
 
 
 class RAGProfileConfirm(BaseModel):
