@@ -254,3 +254,29 @@ def test_top_events_doc_chi_muc_nen_giu_khoa_doc():
         yield
     T.run_tool(ctx(FakeConn(rows=[]), read_lock=lock), 'top_events', {}, allowed=ALL)
     assert used == [1]
+
+
+def test_top_events_chuyen_muc_ngoai_danh_sach_goi_y_search_news():
+    conn = FakeConn()
+    c = ctx(conn, categories=['Kinh tế', 'Thể thao', 'Khoa học – Công nghệ'])
+    out, err = T.run_tool(c, 'top_events', {'category': 'Xây dựng'}, allowed=ALL)
+    assert err is None and out['events'] == [] and conn.calls == []
+    assert 'search_news' in out['note'] and 'Kinh tế' in out['note']
+    assert c.adjustments == [{'tool': 'top_events', 'action': 'unknown_category', 'category': 'Xây dựng'}]
+
+
+def test_top_events_chuan_hoa_gach_noi_chuyen_muc():
+    from datetime import UTC, datetime
+    t = datetime(2026, 9, 10, 1, 0, tzinfo=UTC)
+    conn = FakeConn(rows=[('E20260910-f095bbfb', 'Ra mắt chip AI mới', 5, 3, t, t, 'Khoa học – Công nghệ', 'model')])
+    c = ctx(conn, categories=['Kinh tế', 'Khoa học – Công nghệ'])
+    out, err = T.run_tool(c, 'top_events', {'category': 'Khoa học - Công nghệ'}, allowed=ALL)
+    assert err is None and len(out['events']) == 1
+    assert 'Khoa học – Công nghệ' in conn.calls[0][1]
+
+
+def test_tool_schemas_gan_danh_sach_chuyen_muc_vao_top_events():
+    schemas = {s['function']['name']: s['function'] for s in T.tool_schemas(['top_events'],
+                                                                             categories=['Kinh tế', 'Thể thao'])}
+    desc = schemas['top_events']['parameters']['properties']['category']['description']
+    assert 'Kinh tế, Thể thao' in desc and 'search_news' in desc

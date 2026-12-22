@@ -383,15 +383,18 @@ def test_loi_dang_dong_bo_chi_muc_co_cau_bao_rieng():
     assert C.error_for(RAGUnavailableError('index_lock')) == C.PHASE_MESSAGES['snapshot']
 
 
-# ---------------------------------------------------------------- hồ sơ cá nhân hoá (migration 010)
+# ---------------------------------------------------------------- hồ sơ cá nhân hoá (migration 010, 013)
 def test_ho_so_xem_sua_xac_nhan_xoa(env, pg_conn):
     app, _ = env
     c = client(app, pg_conn)
     assert c.get("/api/rag/profile").json()["persona"] is None
+    assert c.get("/api/rag/profile").json()["dislikes"] == []
     r = send(c, "PUT", "/api/rag/profile", {"address_user": "chị Lan", "tone": "trang_trong",
-                                             "interests": ["Kinh tế"]})
-    assert r.status_code == 200 and r.json()["address_user"] == "chị Lan" and r.json()["interests"] == ["Kinh tế"]
-    assert send(c, "PUT", "/api/rag/profile", {"interests": ["Chứng khoán ảo"]}).status_code == 422
+                                             "interests": ["Kinh tế", "vật liệu xây dựng"],
+                                             "dislikes": ["bóng đá"]})
+    assert r.status_code == 200 and r.json()["address_user"] == "chị Lan"
+    assert r.json()["interests"] == ["Kinh tế", "vật liệu xây dựng"] and r.json()["dislikes"] == ["bóng đá"]
+    assert send(c, "PUT", "/api/rag/profile", {"dislikes": ["<|tool_call>"]}).status_code == 422
     uid = pg_conn.execute("SELECT user_id FROM users WHERE email = 'ban@example.com'").fetchone()[0]
     pg_conn.execute("UPDATE rag_user_profiles SET pending = '{\"persona\": \"ke_toan\"}' WHERE user_id = %s", (uid,))
     assert c.get("/api/rag/profile").json()["pending"] == {"persona": "ke_toan"}

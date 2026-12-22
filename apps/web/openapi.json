@@ -2569,7 +2569,7 @@
           "RAG chat"
         ],
         "summary": "Put Profile",
-        "description": "Người dùng tự sửa hồ sơ (không cần xác nhận). Chuyên mục phải nằm trong danh sách cấu hình.",
+        "description": "Người dùng tự sửa hồ sơ (không cần xác nhận). interests/dislikes là chủ đề tự do (≤ 40 ký tự/mục).",
         "operationId": "put_profile_api_rag_profile_put",
         "requestBody": {
           "content": {
@@ -7943,6 +7943,13 @@
             "type": "array",
             "title": "Interests"
           },
+          "dislikes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dislikes"
+          },
           "pending": {
             "additionalProperties": true,
             "type": "object",
@@ -7958,6 +7965,7 @@
           "tone",
           "answer_length",
           "interests",
+          "dislikes",
           "pending"
         ],
         "title": "RAGProfile"
@@ -8086,6 +8094,21 @@
               }
             ],
             "title": "Interests"
+          },
+          "dislikes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dislikes"
           }
         },
         "additionalProperties": false,

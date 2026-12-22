@@ -76,8 +76,11 @@ class CountArticlesArgs(_Args):
 class TopEventsArgs(_Args):
     date_from: date | None = None
     date_to: date | None = None
-    category: Text | None = None
-    limit: int = Field(5, ge=1, le=10)
+    category: Text | None = Field(
+        None,
+        description=('Chuyên mục chuẩn của kho (VD: "Kinh tế", "Thể thao", "Pháp luật"). '
+                     'Với chủ đề/ngành hẹp như "xây dựng", "chứng khoán", hãy dùng search_news.'))
+    limit: int = Field(8, ge=1, le=10)
 
 
 class EventArticlesArgs(_Args):
@@ -98,7 +101,7 @@ SPECS: dict[str, tuple[type[BaseModel], str]] = {
     'event_articles': (EventArticlesArgs, ('Các bài của một sự kiện từ nhiều báo khác nhau (đoạn mở đầu mỗi bài). '
                                            'Dùng sau top_events hoặc khi cần nhiều nguồn cho cùng một sự kiện.')),
     'update_user_profile': (P.ProfileUpdate, ('Ghi nhận điều người dùng nói VỀ CHÍNH HỌ hoặc cách muốn chatbot '
-                                              'nói chuyện (nghề, xưng hô, giọng, độ dài, chuyên mục quan tâm). '
+                                              'nói chuyện (nghề, xưng hô, giọng, độ dài, chủ đề thích hoặc không muốn xem). '
                                               'Không dùng cho người khác hay nội dung bài báo.')),
 }
 
@@ -120,13 +123,18 @@ def _clean_schema(schema: dict) -> dict:
     return schema
 
 
-def tool_schemas(names) -> list[dict]:
+def tool_schemas(names, *, categories: list[str] | None = None) -> list[dict]:
     out = []
     for name in names:
         model, description = SPECS[name]
         params = _clean_schema(model.model_json_schema())
         params.pop('additionalProperties', None)
         params.setdefault('properties', {})
+        if name == 'top_events' and categories and 'category' in params['properties']:
+            params['properties']['category']['description'] = (
+                'Chỉ dùng 1 trong các chuyên mục chuẩn: ' + ', '.join(categories)
+                + '. Với chủ đề hoặc ngành cụ thể ngoài danh sách này (ví dụ xây dựng, chứng khoán), '
+                'hãy dùng search_news.')
         out.append({'type': 'function', 'function': {'name': name, 'description': description, 'parameters': params}})
     return out
 
@@ -290,8 +298,23 @@ def corpus_info(ctx: ToolContext, args: CorpusInfoArgs) -> dict:
     return {'id': eid, 'text': text}
 
 
+def _cat_key(text: str) -> str:
+    """Khoá so khớp chuyên mục: không phân biệt hoa thường, khoảng trắng, và dấu gạch ngắn/dài (-, –, —)."""
+    normalized = P._norm(text)
+    return re.sub(r'\s*[–—-]\s*', '-', normalized)
+
+
+def _match_category(name: str, categories: list[str]) -> str | None:
+    target = _cat_key(name)
+    for cat in categories:
+        if _cat_key(cat) == target:
+            return cat
+    return None
+
+
 def count_articles(ctx: ToolContext, args: CountArticlesArgs) -> dict:
     source, date_from, date_to = _filters(ctx, args, 'count_articles')
+    category = (_match_category(args.category, ctx.categories) or args.category) if args.category else None
     where, params = _visible(ctx)
     if source:
         where.append('lower(a.source) = %s')
@@ -302,23 +325,35 @@ def count_articles(ctx: ToolContext, args: CountArticlesArgs) -> dict:
     if date_to:
         where.append(f"(a.published_at AT TIME ZONE '{_VN}')::date <= %s::date")
         params.append(date_to)
-    if args.category:
+    if category:
         where.append('(lower(a.category) = lower(%s) OR EXISTS (SELECT 1 FROM category_map m WHERE '
                      'm.source = a.source AND m.category_raw = a.category AND lower(m.category_std) = lower(%s)))')
-        params += [args.category, args.category]
+        params += [category, category]
     if args.entity:
         where.append("EXISTS (SELECT 1 FROM article_ner n, jsonb_array_elements(n.entities) e "
                      "WHERE n.article_id = a.article_id AND lower(e->>'text') = lower(%s))")
         params.append(args.entity)
     sql = 'SELECT count(*) FROM articles a WHERE ' + ' AND '.join(where)
     count = int(ctx.conn.execute(sql, params).fetchone()[0])
-    text = f'Kho dữ liệu có {count} bài báo{_describe(source, date_from, date_to, args.category, args.entity)}.'
+    text = f'Kho dữ liệu có {count} bài báo{_describe(source, date_from, date_to, category, args.entity)}.'
     eid = ctx.add({'kind': 'data', 'tool': 'count_articles', 'title': 'Đếm bài trong kho', 'text': text})
     return {'id': eid, 'count': count, 'text': text}
 
 
 def top_events(ctx: ToolContext, args: TopEventsArgs) -> dict:
     _, date_from, date_to = _filters(ctx, args, 'top_events')
+    category = args.category
+    if category and ctx.categories:
+        matched = _match_category(category, ctx.categories)
+        if matched is None:
+            ctx.adjustments.append({'tool': 'top_events', 'action': 'unknown_category', 'category': category})
+            return {
+                'events': [],
+                'note': (f'Không có chuyên mục "{category}". Các chuyên mục hợp lệ của top_events là: '
+                         f'{", ".join(ctx.categories)}. Với chủ đề hoặc ngành cụ thể như "{category}", '
+                         'hãy dùng search_news (hoặc gọi lại top_events không lọc category).'),
+            }
+        category = matched
     visible, visible_params = _visible(ctx)
     # Sự kiện phải có ít nhất một bài đã vào kho RAG và không thuộc báo bị ẩn (event_articles gọi tiếp mới có bài).
     # Số bài/số báo/khoảng ngày trong câu dữ liệu cũng chỉ tính trên các bài đó (v), không lấy events.size/n_sources.
@@ -333,9 +368,9 @@ def top_events(ctx: ToolContext, args: TopEventsArgs) -> dict:
     if date_to:
         where.append(f"(e.first_seen AT TIME ZONE '{_VN}')::date <= %s::date")
         params.append(date_to)
-    if args.category:
+    if category:
         where.append('lower(e.category_std) = lower(%s)')
-        params.append(args.category)
+        params.append(category)
     params.append(args.limit)
     try:
         rows = ctx.conn.execute(

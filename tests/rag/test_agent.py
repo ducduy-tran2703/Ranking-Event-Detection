@@ -165,13 +165,13 @@ def test_smalltalk_sau_khi_da_tra_cuu_thanh_thieu_bang_chung():
 
 def test_lich_su_hoi_thoai_va_ho_so_vao_prompt():
     conn = Conn(history=[('Giá vàng 10/9?', 'Giá vàng tăng [1].', 'answered')],
-                profile=('ke_toan', None, 'chị Lan', 'em', None, 'ngan', ['Kinh tế'], {}))
+                profile=('ke_toan', None, 'chị Lan', 'em', None, 'ngan', ['Kinh tế'], ['bóng đá'], {}))
     p, model, _ = build([reply(''), answer(status='insufficient_evidence'), answer(status='insufficient_evidence')], conn=conn)
     p.ask('Còn hôm sau thì sao?', user_id=7, conversation_id=3, message_id=10)
     msgs = model.requests[0]['messages']
     assert msgs[1] == {'role': 'user', 'content': 'Giá vàng 10/9?'}
     assert msgs[2] == {'role': 'assistant', 'content': 'Giá vàng tăng.'}  # bỏ [n] của lượt cũ
-    assert 'chị Lan' in msgs[0]['content'] and 'kế toán' in msgs[0]['content']
+    assert 'chị Lan' in msgs[0]['content'] and 'kế toán' in msgs[0]['content'] and 'bóng đá' in msgs[0]['content']
     assert 'update_user_profile' in {t['function']['name'] for t in model.requests[0]['tools']}
 
 
@@ -226,6 +226,24 @@ def test_cho_xac_nhan_doi_nghe_duoc_noi_ro_trong_cau_tra_loi(monkeypatch):
     assert out['profile_update']['pending'] == {'persona': 'ke_toan'}
 
 
+def test_cap_nhat_nghe_va_xung_ho_ap_dung_ngay_cho_luot_tra_loi_cuoi(monkeypatch):
+    from eventrank.rag import profile as P
+    monkeypatch.setattr(P, 'apply_update', lambda *a, **k: P.UpdatePlan(
+        applied={'persona': 'khac', 'occupation_text': 'kỹ sư xây dựng', 'address_user': 'anh Nam'}))
+    p, model, _ = build([
+        reply(tool_calls=[call('update_user_profile', {'persona': 'khac', 'occupation_text': 'kỹ sư xây dựng',
+                                                       'address_user': 'anh Nam', 'evidence': 'kỹ sư xây dựng'})]),
+        reply(''),
+        answer(status='smalltalk', message='Chào anh Nam, mình đã ghi nhớ nhé!'),
+    ])
+    out = p.ask('Mình là kỹ sư xây dựng, gọi mình là anh Nam nhé', user_id=7)
+    assert out['status'] == 'smalltalk' and 'xác nhận' not in out['answer']
+    assert out['profile_update']['applied'] == {'persona': 'khac', 'occupation_text': 'kỹ sư xây dựng',
+                                                'address_user': 'anh Nam'}
+    final_system = model.requests[-1]['messages'][0]['content']
+    assert 'kỹ sư xây dựng' in final_system and 'anh Nam' in final_system and 'Trọng tâm:' in final_system
+
+
 def test_tim_kiem_mac_dinh_ghi_trace_ner_cua_moi_lan_tim():
     # Lần đầu viết agent, trace NER của search_news bị bỏ (truyền {} rồi vứt) → không chứng minh được NER đã chạy.
     hits = [{**records()[0], 'rank': 1, 'rrf_score': 0.03}]
@@ -250,7 +268,7 @@ def test_tim_kiem_mac_dinh_ghi_trace_ner_cua_moi_lan_tim():
 
 def test_luot_cuoi_bat_buoc_xung_ho_theo_ho_so():
     # E2E 22/11: lượt 3–4 (đếm bài, top sự kiện) không gọi "chị Lan" dù hồ sơ đã lưu.
-    conn = Conn(profile=(None, None, 'chị Lan', 'em', None, None, [], {}))
+    conn = Conn(profile=(None, None, 'chị Lan', 'em', None, None, [], [], {}))
     p, model, _ = build([reply(''), answer(status='insufficient_evidence'), answer(status='insufficient_evidence')], conn=conn)
     p.ask('Có bao nhiêu bài?', user_id=7)
     final_system = model.requests[-1]['messages'][0]['content']
@@ -265,7 +283,7 @@ def test_khong_co_xung_ho_thi_khong_them_luat():
 
 def test_luat_xung_ho_khong_thay_the_noi_dung_tra_loi():
     # E2E 22/11 lần 3: luật xưng hô khiến Gemma trả "Chào chị Lan, các tin nổi bật gồm: [1]…[8]" không nêu tin nào.
-    conn = Conn(profile=(None, None, 'chị Lan', 'em', None, None, [], {}))
+    conn = Conn(profile=(None, None, 'chị Lan', 'em', None, None, [], [], {}))
     p, model, _ = build([reply(''), answer(status='insufficient_evidence'), answer(status='insufficient_evidence')], conn=conn)
     p.ask('Tin nổi bật?', user_id=7)
     final_system = model.requests[-1]['messages'][0]['content']
