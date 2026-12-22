@@ -8,6 +8,7 @@ import type { EventDetail } from "../api/client";
 import type { FeedbackKind, Snapshot } from "../api/me";
 import { useEvent } from "../api/queries";
 import { ArticleImage } from "../components/ArticleImage";
+import { openChatWidget } from "../components/ChatWidget";
 import { EventErrorBox, NameSourceBadge } from "../components/EventBits";
 import { HourBars } from "../components/HourBars";
 import { IconArrowLeft, IconBell, IconBookmark, IconExternal, IconFlag, IconLink } from "../components/Icons";
@@ -15,7 +16,7 @@ import { useToast } from "../components/Layouts";
 import { SourceStrip } from "../components/SourceStrip";
 import { Loading } from "../components/Status";
 import { fmtInt, fmtShort, vnClock } from "../lib/format";
-import { chatHref, loginHref } from "../lib/routes";
+import { loginHref } from "../lib/routes";
 import { sourceMeta } from "../lib/sources";
 import { useTitle } from "../lib/useTitle";
 
@@ -171,16 +172,17 @@ function EventBody({ data }: { data: EventDetail }) {
             ) : (
               <Link to={login} className="btn-ghost"><IconBookmark /> Lưu</Link>
             )}
-            <Link
-              to={chatHref({
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => openChatWidget({
                 q: `Diễn biến chính của sự kiện “${data.ten}” là gì?`,
                 from: vnClock(data.first_seen).date,
                 to: vnClock(data.last_seen).date,
               })}
-              className="btn-ghost"
             >
               Hỏi về sự kiện này
-            </Link>
+            </button>
             <button type="button" className="btn-ghost" onClick={onCopy}><IconLink /> Sao chép liên kết</button>
             <button
               type="button"
