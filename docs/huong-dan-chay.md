@@ -5,13 +5,22 @@ sự kiện, mở web, hỏi đáp RAG, và xem dữ liệu trực quan. Cập n
 
 ## Tóm tắt nhanh
 
+**Trên WSL / Linux:**
 ```bash
 make up        # bật tất cả, Ctrl+C để tắt
 make status    # xem cái gì đang chạy
 make down      # tắt nếu terminal chạy `make up` bị đóng ngang
 ```
 
-Sau khi `make up` báo xong, mở **http://localhost:5173**.
+**Trên Windows thuần (PowerShell / CMD — không cần cài `make` hay WSL):**
+```powershell
+.\infra\chay-tat-ca.cmd up                      # bật tất cả, Ctrl+C để tắt
+.\infra\chay-tat-ca.cmd up -NoQdrant -NoWorker  # máy yếu hoặc chưa bật Docker
+.\infra\chay-tat-ca.cmd status                  # xem tình trạng dịch vụ & RAM trống
+.\infra\chay-tat-ca.cmd down                    # tắt các dịch vụ đã bật
+```
+
+Sau khi `make up` (hoặc `chay-tat-ca.cmd up`) báo xong, mở **http://localhost:5173**.
 
 `make dev` **không** bật tất cả: nó chỉ bật API và web, và trình duyệt Windows không vào được web vì Vite chỉ nghe
 `127.0.0.1`. Dùng `make up`.
