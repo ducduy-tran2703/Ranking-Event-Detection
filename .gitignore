@@ -237,5 +237,15 @@ apps/web/dist/
 
 *.jsonl
 *.txt
+# Danh sach tu dung va giay phep: worker can khi gom cum
+!src/eventrank/clustering/resources/*.txt
+!experiments/clustering_selection/resources/*.txt
 # Bộ đệm tsc --noEmit (TypeScript incremental), sinh tự động
 apps/web/tsconfig.tsbuildinfo
+# Ket qua thu nghiem, mo hinh va ban dump DB lon (giu o may, khong commit)
+/outputs/
+/embedding_model/
+/tuananh_model/
+/results/
+/Claude outputs/
+DB/*.dump

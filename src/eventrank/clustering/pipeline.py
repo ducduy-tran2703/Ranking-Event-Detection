@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from eventrank.clustering.algorithms import agglo_components, single_pass
+from eventrank.clustering.pstar_sp import SpConfig
 from eventrank.embeddings.encode import encode, head_text
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -46,11 +47,15 @@ def load_config(path: str | Path = CONFIG) -> dict:
 
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    missing = {"algo_version", "model", "model_version", "prep", "algo", "threshold", "window_hours"} - set(cfg)
+    sp = cfg.get("algo") == "pstar_sp"
+    missing = {"algo_version", "model", "model_version", "prep", "algo",
+               *(("lexical_version", "idf_days", "max_df") if sp else ("threshold", "window_hours"))} - set(cfg)
     if missing:
         raise ValueError(f"thiếu khoá cấu hình: {sorted(missing)}")
-    if cfg["algo"] not in ("agglo", "single_pass"):
-        raise ValueError(f"algo phải là agglo hoặc single_pass, không phải {cfg['algo']!r}")
+    if sp:
+        SpConfig.from_config(cfg)
+    elif cfg["algo"] not in ("agglo", "single_pass"):
+        raise ValueError(f"algo phải là agglo, single_pass hoặc pstar_sp, không phải {cfg['algo']!r}")
     return cfg
 
 
@@ -82,6 +87,8 @@ def load_silver(silver_glob: str = SILVER, start: str = "", end: str = "9999") -
 
 def cluster(E: np.ndarray, times: np.ndarray, cfg: dict) -> tuple[np.ndarray, dict]:
     """Nhãn cụm cho từng bài theo cấu hình. single_pass cần ma trận N × N → chỉ dùng cho tập nhỏ."""
+    if cfg["algo"] == "pstar_sp":
+        raise ValueError("pstar_sp cần thân bài và trạng thái sự kiện trong Postgres: chỉ chạy trong worker (make worker)")
     if cfg["algo"] == "agglo":
         return agglo_components(E, times, cfg["threshold"], cfg["window_hours"])
     return single_pass(E @ E.T, times, cfg["threshold"], cfg["window_hours"]), {}
