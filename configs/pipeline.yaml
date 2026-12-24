@@ -23,22 +23,34 @@ naming:
   max_syllables: 22                          # tên mô hình > 22 âm tiết → medoid rút gọn; tiêu đề cụm 1 bài > 22 → rút gọn
   max_generate:                              # trống = không giới hạn; 0 = chỉ dùng đệm (dừng nếu phải sinh)
   cache_dir: data/naming/cache               # <naming_version>.jsonl, ghi tăng dần
+  # Chỉ worker dùng (naming/recent.py): trọng số bài = 2^(−(giờ bài mới nhất − giờ bài)/nửa đời). Trọng số chọn tít dẫn đầu, bài và
+  # sapo đưa vào mô hình, và lúc đặt lại tên. Thử 6/12/24 giờ: docs/handoff/worker.md. Để trống nửa đời = đặt tên như cũ.
+  recency_half_life_hours: 24
+  recency_min_weight: 0.1                    # bài nhẹ hơn chừng này không đưa vào (luôn giữ ít nhất 3 bài)
 
 trending:
-  trend_version: t2
-  # decay (t2): score = n_hd^alpha · log(1 + Σ_i 2^(−(t − t_i)/H) / b_W(t))      — mỗi bài tự phân rã, nửa đời H
-  # gravity (t1, để so): score = n_hd^alpha · log(1 + so_bai_3h / b_W(t)) / (tuoi_gio + 2)^gravity
-  # CHƯA chỉnh: chưa có nhãn "Xem nhiều" để đánh giá; giá trị chọn tạm. t1 → t2: xem docstring trending/score.py.
-  formula: decay
-  half_life_hours: 3
-  alpha: 1.0
+  trend_version: t4
+  # aging (t4): mỗi bài cộng I = w · (1 + rho·ln(1 + v)) · (1 + mu·ln N); im lặng u giờ thì điểm còn exp(−(ln2/h0)(u + u²/(2·aging)))
+  #   lần — tỉ lệ giảm như nhau cho mọi sự kiện im lặng lâu bằng nhau, càng lâu giảm càng nhanh. Tham số chọn ở vùng ổn định trên
+  #   thang12_0309, không có nhãn "Xem nhiều" để đối chiếu: docs/ket-qua-thu-nghiem/diem_xu_huong_t4.md.
+  # decay (t2): score = n_hd^alpha · log(1 + Σ_i 2^(−(t − t_i)/H) / b_W(t)); gravity (t1): xem docstring trending/score.py.
+  formula: aging
+  h0_hours: 6                                # nửa đời ngay sau bài cuối
+  aging_hours: 24                            # cứ thêm 24 giờ im lặng, tốc độ giảm tăng thêm một lần mức gốc
+  rho: 0.5                                   # trọng số tốc độ ra bài v = Σ 2^(−(khoảng cách tới bài trước)/3 giờ)
+  mu: 0.1                                    # trọng số tổng số bài N
+  velocity_half_life_hours: 3
+  repeat_weight: 0.5                         # w của bài thứ hai trở đi của cùng một báo
+  min_score: 0.05                            # điểm thấp hơn thì không vào bảng
+  half_life_hours: 3                         # chỉ dùng khi formula: decay
+  alpha: 1.0                                 # chỉ dùng khi formula: decay | gravity
   gravity: 1.5                               # chỉ dùng khi formula: gravity
-  window_hours: 3                            # vận tốc = số bài trong (t − 3h, t]
-  step_hours: 1                              # một mốc t mỗi giờ
+  window_hours: 3                            # cột so_bai_3h để hiển thị; decay/gravity: cửa sổ ứng viên
+  step_hours: 0.5                            # một mốc mỗi 30 phút, khớp lịch cào
   top_k: 20                                  # số dòng mỗi mốc trong xu_huong.csv / xu_huong_moc.csv
   top_n_hours: 10                            # diem_su_kien.so_gio_trong_top10
   min_so_bai: 2                              # sự kiện cần ≥ 2 bài đến t mới được xếp hạng (bài lẻ không phải xu hướng)
-  dup_weight: 0.5                            # trọng số báo mà mọi bài đều trùng tiêu đề với bài báo khác đăng trước
+  dup_weight: 0.5                            # nhân thêm khi bài chép báo khác (aging: trùng tiêu đề hoặc cùng dup_group_id)
   start: "2026-08-01"                        # khoảng mốc t (giờ Việt Nam) — giai đoạn dày dữ liệu
   end: "2026-09-20"
   baseline_start: "2026-08-01"               # khoảng tính mức nền theo giờ trong ngày
@@ -51,13 +63,16 @@ export:
 
 # Worker chạy liên tục (python -m eventrank.serving.worker / make worker) — đọc/ghi Postgres, dùng chung mô hình và tham số ở trên.
 worker:
+  clustering_config: configs/clustering_pstar_sp.yaml   # xoá dòng này = gom như cũ (agglo, configs/clustering.yaml ở trên)
   interval_seconds: 300        # giây giữa hai vòng (crawler 30 phút/lần)
   pending_max_age_days: 7      # bài đăng cũ hơn chừng này không được gán (khớp CRAWLER_MAX_ARTICLE_AGE_DAYS)
   # Sự kiện từ chừng này bài trở lên chỉ lớn thêm, không tách (ý tưởng ở tong-hop 9.1). Rỗng = không khoá: chọn trên 14/09
   # (không khoá F1 0,961; khoá ≥ 5 bài 0,957; ≥ 3 bài 0,949). Đặt số để ưu tiên event_id ổn định hơn độ chính xác cụm.
+  # (lock_min_size, min_lock_jaccard chỉ dùng khi gom agglo.)
   lock_min_size:
   min_lock_jaccard: 0.0        # chỉ có tác dụng khi có khoá: cụm phải trùng sự kiện khoá ít nhất chừng này mới được nhập
-  rename_growth: 1.5           # đặt lại tên khi số bài ≥ 1,5 lần lúc đặt tên trước
-  rescore_hours: 6             # số mốc giờ gần nhất được tính lại mỗi vòng (bài đến muộn, cụm đổi)
-  backfill_hours: 48           # bù tối đa chừng này giờ khi worker nghỉ lâu
-  closed_after_hours: 48       # sự kiện không có bài mới quá chừng này → closed
+  rename_growth: 1.5           # đặt lại tên khi số bài ≥ 1,5 lần lúc đặt tên trước,
+  rename_new_weight: 0.5       # hoặc khi các bài thêm sau lần đặt tên trước chiếm ≥ một nửa tổng trọng số theo độ mới
+  rescore_hours: 6             # tính lại điểm của chừng này giờ gần nhất mỗi vòng (bài đến muộn, cụm đổi)
+  backfill_hours: 48           # bù tối đa chừng này giờ khi worker nghỉ lâu hoặc vừa đổi trend_version
+  closed_after_hours: 72       # sự kiện không có bài mới quá chừng này → closed (khớp expire_days: 3 của P★-sp)

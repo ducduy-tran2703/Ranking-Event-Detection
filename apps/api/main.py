@@ -159,6 +159,7 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
             s = SilverStore(load_config())
             s.reload()
             app.state.store = s
+        waiting = False
         if app.state.events is None and (store is None if load_events is None else load_events):
             try:
                 ev = event_store_from_env()
@@ -168,13 +169,14 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
                           ev.load_seconds, ev.n_hidden_window + ev.n_hidden_near,
                           ev.n_hidden_window, ev.n_hidden_near)
             except Exception as exc:  # noqa: BLE001 - thiếu/hỏng run chỉ tắt phần sự kiện (503), không tắt cả API
+                waiting = isinstance(exc, RunNotFound)   # DB chưa có sự kiện: luồng nạp lại chờ worker
                 log.warning("không nạp được kết quả pipeline sự kiện: %r", exc)
                 ulog.warning("không nạp được kết quả pipeline sự kiện: %r", exc)
                 # Trả cho trình duyệt thông báo không chứa đường dẫn tuyệt đối; chi tiết ở log server.
                 app.state.events_error = (str(exc) if isinstance(exc, (RunNotFound, HideWindowError))
                                           else f"Không nạp được kết quả pipeline sự kiện (xem log server). "
                                                f"{NO_RUN_MESSAGE}")
-        reloader = EventReloader.start_if_db(app)
+        reloader = EventReloader.start_if_db(app, waiting=waiting)
         app.state.event_reloader = reloader
         start_rag_auto_sync(app)
         yield

@@ -186,7 +186,10 @@ else:
 
 start_api() {
     say "API backend"
-    start_service api "make api API_PORT=$API_PORT" && wait_http api "http://127.0.0.1:$API_PORT/api/trending" 240
+    # /api/health chỉ trả lời khi API đã nạp xong dữ liệu; /api/trending trả 503 khi DB chưa có sự kiện (máy mới cài).
+    start_service api "make api API_PORT=$API_PORT" && wait_http api "http://127.0.0.1:$API_PORT/api/health" 240 || return
+    curl -sf -o /dev/null --max-time 5 "http://127.0.0.1:$API_PORT/api/trending" ||
+        warn "Chưa có sự kiện: bảng xu hướng tự hiện sau khi cào xong và worker chạy xong vòng đầu."
 }
 
 start_web() {
