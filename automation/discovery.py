@@ -29,6 +29,10 @@ TIMELINE_ID_RE = {"tuoitre": re.compile(r"-100(\d{12})\d*\.htm$"), "thanhnien": 
 TIMELINE_ID_SLACK = timedelta(days=7)
 
 
+# Pages the site serves per category. VnExpress redirects from -p21 on (seen 15/12/2026), which would count as a block.
+PAGE_CAP = {"vnexpress": 20}
+
+
 class DiscoveryIncomplete(RuntimeError):
     pass
 
@@ -39,23 +43,27 @@ def canonical_url(url):
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, "", ""))
 
 
-def discover(source, client, known, since, settings):
-    """Yield (url, category). The caller persists every yielded URL immediately."""
+def discover(source, client, known, since, settings, reached=None):
+    """Yield (url, category). The caller persists every yielded URL immediately.
+
+    Listings carry no dates, so a walk normally ends after two pages of known URLs. `reached(urls, category)` replaces that
+    rule when catching up after a long stop: it tells whether a page already ends before `since`."""
     if source in ("tuoitre", "thanhnien"):
-        yield from _timeline_listings(source, client, known, since, settings)
+        yield from _timeline_listings(source, client, known, since, settings, reached)
     elif source in ("vietnamnet", "vnexpress"):
-        yield from _category_listings(source, client, known, settings)
+        yield from _category_listings(source, client, known, settings, reached)
     elif source in ("baochinhphu", "nhandan"):
-        yield from _listings(source, client, known, settings)
+        yield from _listings(source, client, known, settings, reached)
     elif source in ("dantri", "qdnd"):
         yield from _sitemaps(source, client, since)
     else:
         raise ValueError(f"Unsupported source: {source}")
 
 
-def _category_listings(source, client, known, settings):
+def _category_listings(source, client, known, settings, reached=None):
     module = vn if source == "vietnamnet" else vne
-    limit = settings.max_listing_pages if known else settings.bootstrap_listing_pages
+    limit = settings.max_listing_pages if known or reached else settings.bootstrap_listing_pages
+    limit = min(limit, PAGE_CAP.get(source, limit))
     errors = []
     for category_url, category in module.TARGET_CATEGORIES.items():
         quiet = 0
@@ -71,10 +79,10 @@ def _category_listings(source, client, known, settings):
             quiet = quiet + 1 if all(u in known for u in urls) else 0
             for article_url in urls:
                 yield article_url, category
-            if quiet >= 2:
+            if reached(urls, category) if reached else quiet >= 2:
                 break
         else:
-            if known:
+            if known or reached:
                 errors.append(f"Reached {limit} pages: {category_url}")
     if errors:
         raise DiscoveryIncomplete("; ".join(errors))
@@ -91,9 +99,9 @@ def _id_time(source, url, tz):
         return None
 
 
-def _timeline_listings(source, client, known, since, settings):
+def _timeline_listings(source, client, known, since, settings, reached=None):
     module = tt if source == "tuoitre" else tn
-    limit = settings.max_listing_pages if known else settings.bootstrap_listing_pages
+    limit = settings.max_listing_pages if known or reached else settings.bootstrap_listing_pages
     cutoff = since - TIMELINE_ID_SLACK
     errors = []
     for category, zone in module.TARGET_CATEGORIES.items():
@@ -115,21 +123,21 @@ def _timeline_listings(source, client, known, since, settings):
                 if article_url not in old:
                     yield article_url, category
             # The timeline is newest first: a page of only old IDs ends the zone.
-            if quiet >= 2 or len(old) == len(urls):
+            if len(old) == len(urls) or (reached([u for u in urls if u not in old], category) if reached else quiet >= 2):
                 break
         else:
-            if known:
+            if known or reached:
                 errors.append(f"Reached {limit} pages: {source} zone {zone}")
     if errors:
         raise DiscoveryIncomplete("; ".join(errors))
 
 
-def _listings(source, client, known, settings):
+def _listings(source, client, known, settings, reached=None):
     categories = CP_CATEGORIES if source == "baochinhphu" else ND_CATEGORIES
     # Only https links on the paper's own host: SourceClient refuses the rest, so they would fail every job.
     prefix = (cp.BASE_URL if source == "baochinhphu" else nd.BASE_URL) + "/"
     # The first run establishes a recent baseline, not a historical backfill.
-    limit = settings.max_listing_pages if known else settings.bootstrap_listing_pages
+    limit = settings.max_listing_pages if known or reached else settings.bootstrap_listing_pages
     errors = []
     for cfg in categories:
         quiet = 0
@@ -163,10 +171,10 @@ def _listings(source, client, known, settings):
             quiet = quiet + 1 if ours and all(u in known for u in ours) else 0
             for url in ours:
                 yield url, cfg["category_label"]
-            if not urls or not more or quiet >= 2:
+            if not urls or not more or (reached(ours, cfg["category_label"]) if reached else quiet >= 2):
                 break
         else:
-            if known:
+            if known or reached:
                 errors.append(f"Reached {limit} pages: {cfg['category_url']}")
     if errors:
         raise DiscoveryIncomplete("; ".join(errors))
@@ -210,7 +218,8 @@ def _sitemaps(source, client, since):
             if source == "dantri":
                 # The article timestamp is encoded in Dan Tri URLs. Avoid
                 # downloading an entire month on the very first daily scan.
-                stamp = re.search(r"-(\d{14})\.htm$", url)
+                # 14 digits YYYYMMDDhhmmss, now followed by 3 millisecond digits (-20261205081128729.htm).
+                stamp = re.search(r"-(\d{14})(?:\d{3})?\.htm$", url)
                 if stamp:
                     try:
                         published = datetime.strptime(stamp.group(1), "%Y%m%d%H%M%S").replace(tzinfo=since.tzinfo)

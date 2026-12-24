@@ -162,8 +162,8 @@ def block(e: dict) -> str:
                      + (" (medoid)" if a["medoid"] else ""))
     if len(shown) < len(arts):
         lines.append(f"(… hiện {len(shown)}/{len(arts)} tiêu đề, rải đều theo thời gian)")
-    # sapo: medoid trước, rồi mỗi báo khác một bài
-    order = sorted(range(len(arts)), key=lambda i: not arts[i]["medoid"])
+    # sapo: medoid trước, rồi mỗi báo khác một bài (có trọng số "w" từ naming/recent.py thì bài nặng trước)
+    order = sorted(range(len(arts)), key=lambda i: (not arts[i]["medoid"], -arts[i].get("w", 0)))
     picked, seen = [], set()
     for i in order:
         if arts[i]["sapo"] and arts[i]["source"] not in seen:

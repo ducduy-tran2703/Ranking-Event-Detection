@@ -137,7 +137,7 @@ def export(run_dir: Path, cfg: dict, manifest: dict, log: Callable[[str], None] 
                 "tong_diem": float(r["tong_diem"]) if r["tong_diem"] else None,
                 "diem_cao_nhat": float(r["diem_cao_nhat"]) if r["diem_cao_nhat"] else None,
                 "luc_cao_nhat": r["luc_cao_nhat"] or None,
-                "so_gio_trong_top10": int(r["so_gio_trong_top10"]) if r["so_gio_trong_top10"] else 0}
+                "so_gio_trong_top10": int(float(r["so_gio_trong_top10"])) if r["so_gio_trong_top10"] else 0}
 
     latest = None
     if (run_dir / "xu_huong.csv").exists():

@@ -2,9 +2,13 @@
 
     uv run --group embed python -m eventrank.trending.score            # data/events/v1/ → xu_huong*.csv, diem_su_kien.csv
 
-Hai công thức, chọn bằng `formula` trong cấu hình; tại mốc t (giờ Việt Nam, mặc định mỗi giờ 01/08 → 20/09/2026):
+Ba công thức, chọn bằng `formula` trong cấu hình; tại mốc t (giờ Việt Nam):
 
-    decay   (t2, mặc định):  score(e, t) = n_hd(e, t)^α · log(1 + v_dec(e, t) / b_W(t))
+    aging   (t4, worker dùng): mỗi bài i cộng I_i = w_i · (1 + ρ·ln(1 + v_i)) · (1 + μ·ln N_i), xếp theo giờ đăng
+                             T_i = T_{i−1}·g(t_i − t_{i−1}) + I_i;   score(e, t) = T_k · g(t − t_k),  k = bài cuối ≤ t
+                             g(u) = exp(−(ln 2 / H0)·(u + u²/(2U))),  u = số giờ im lặng;  v_i = Σ_{j<i} 2^(−(t_i − t_j)/H_v)
+                             w_i = 1 (bài đầu của một báo) hoặc 0,5; × 0,5 nếu chép báo khác (trùng tiêu đề hoặc cùng dup_group_id)
+    decay   (t2):            score(e, t) = n_hd(e, t)^α · log(1 + v_dec(e, t) / b_W(t))
                              v_dec(e, t) = Σ_{bài i của e, t_i ≤ t} 2^(−(t − t_i) / H),  H = `half_life_hours` (3h)
     gravity (t1, để so):     score(e, t) = n_hd(e, t)^α · log(1 + so_bai_3h / b_W(t)) / (tuoi(e, t) + 2)^G
 
@@ -12,6 +16,11 @@ Vì sao đổi sang t2 (kiểm tra độc lập 03/11/2026, data/temp/kiem_tra_p
 từ bài ĐẦU TIÊN lấn át vận tốc — 52,9% ô top-10 là sự kiện mới 2 bài, sự kiện ≥ 5 bài/3h nằm ngoài top-3 ở 52,8% số cặp
 (mốc, sự kiện). t2 bỏ phạt tuổi sự kiện; mỗi BÀI tự giảm trọng số theo tuổi của chính nó (nửa đời H), nên sự kiện lớn đang
 được đưa tin dồn dập giữ hạng cao, còn sự kiện ngừng có bài mới tự rơi xuống.
+
+t4 (24/12/2026, docs/ket-qua-thu-nghiem/diem_xu_huong_t4.md): điểm tăng khi có bài mới; im lặng thì giảm theo một TỈ LỆ như
+nhau cho mọi sự kiện im lặng lâu bằng nhau, và tỉ lệ đó lớn dần theo thời gian im lặng. Không có cửa sổ cứng, không dùng mức
+nền theo giờ. Luôn tính lại từ danh sách bài (bài có thể đến muộn), không nhân dồn g sau mỗi chu kỳ: g(0,5)^48 ≠ g(24).
+Ứng viên tại t = sự kiện có ≥ `min_so_bai` bài đến t và điểm ≥ `min_score`; `so_bai_3h` chỉ để hiển thị, được phép bằng 0.
 
 CHỈ dùng bài của sự kiện có published_at ≤ t (không rò rỉ tương lai ở ĐẶC TRƯNG; tests/trending kiểm điều này):
 - `so_bai_3h` = số bài của e trong cửa sổ (t − W, t], W = `window_hours` (3h). Ứng viên tại t = sự kiện có ≥ 1 bài trong
@@ -62,6 +71,8 @@ CONFIG = ROOT / "configs/pipeline.yaml"
 VN = timezone(timedelta(hours=7))
 DEFAULTS = {"trend_version": "t2", "formula": "decay", "half_life_hours": 3.0, "alpha": 1.0, "gravity": 1.5,
             "window_hours": 3, "step_hours": 1, "top_k": 20,
+            "h0_hours": 6.0, "aging_hours": 24.0, "rho": 0.5, "mu": 0.1, "velocity_half_life_hours": 3.0,
+            "min_score": 0.05, "repeat_weight": 0.5,
             "top_n_hours": 10, "min_so_bai": 2, "dup_weight": 0.5, "start": "2026-08-01", "end": "2026-09-20",
             "baseline_start": "2026-08-01", "baseline_end": "2026-09-20"}
 _PUNCT = re.compile(r"[^\w\s]")
@@ -111,14 +122,15 @@ class EventIndex:
             by.setdefault(a["event_id"], []).append(a)
         self.ev: dict[str, dict] = {}
         for eid, xs in by.items():
-            xs.sort(key=lambda a: a["ts"])
+            xs.sort(key=lambda a: (a["ts"], a.get("article_id") or ""))
             first_by_title: dict[str, str] = {}                    # tiêu đề chuẩn hoá → báo đăng đầu tiên
             copy = []
             for a in xs:
                 k = _norm_title(a["title"])
                 src0 = first_by_title.setdefault(k, a["source"]) if k else a["source"]
                 copy.append(bool(k) and src0 != a["source"])         # trùng tiêu đề bài báo khác đăng TRƯỚC
-            self.ev[eid] = {"ts": [a["ts"] for a in xs], "src": [a["source"] for a in xs], "copy": copy}
+            self.ev[eid] = {"ts": [a["ts"] for a in xs], "src": [a["source"] for a in xs], "copy": copy,
+                            "title": [a["title"] for a in xs], "dup": [a.get("dup_group_id") for a in xs]}
         order = sorted((a["ts"], a["event_id"]) for a in arts)
         self.ts = [x[0] for x in order]
         self.eid = [x[1] for x in order]
@@ -133,19 +145,75 @@ class EventIndex:
                 "n_nguon_hd": sum(w.values()), "tuoi_gio": (t - e["ts"][0]) / 3600 if k else 0.0}
 
 
+# ---------------------------------------------------------------- t4 (aging)
+def _hazard(u: float, cfg: dict) -> float:
+    """Λ(u) = (ln 2 / H0)·(u + u²/(2U)); phần điểm còn lại sau u giờ im lặng là exp(−Λ(u))."""
+    return math.log(2) / float(cfg["h0_hours"]) * (u + u * u / (2 * float(cfg["aging_hours"])))
+
+
+def lookback_hours(cfg: dict) -> float:
+    """Sự kiện không có bài nào trong chừng này giờ thì chắc chắn không còn trên bảng → nạp sự kiện mới hơn mốc đó là đủ.
+    aging: lúc điểm 1.000 (lớn hơn mọi điểm đã thấy ~40 lần) giảm xuống `min_score`."""
+    if cfg.get("formula") != "aging":
+        return float(cfg["window_hours"])
+    U = float(cfg["aging_hours"])
+    need = math.log(1000 / float(cfg["min_score"])) * float(cfg["h0_hours"]) / math.log(2)
+    return math.ceil(U * (math.sqrt(1 + 2 * need / U) - 1))
+
+
+def aging_increments(hours: list[float], src: list[str], titles: list[str], dup: list[str | None] | None,
+                     cfg: dict) -> list[float]:
+    """I_i của từng bài (đã xếp theo giờ đăng); mỗi bài chỉ nhìn các bài đứng trước nó."""
+    hv, out = float(cfg["velocity_half_life_hours"]), []
+    seen: set[str] = set()
+    by_key: dict[tuple[str, str], set[str]] = {}                    # tiêu đề chuẩn hoá / nhóm gần trùng → các báo đã đăng
+    v, prev = 0.0, None
+    for i, (h, s, title) in enumerate(zip(hours, src, titles, strict=True)):
+        v = (v + 1) * 2.0 ** (-(h - prev) / hv) if prev is not None else 0.0
+        prev = h
+        w = float(cfg["repeat_weight"]) if s in seen else 1.0
+        keys = [("t", k)] if (k := _norm_title(title)) else []
+        if dup and dup[i]:
+            keys.append(("d", dup[i]))
+        if any(by_key.get(k, set()) - {s} for k in keys):
+            w *= float(cfg["dup_weight"])
+        seen.add(s)
+        for k in keys:
+            by_key.setdefault(k, set()).add(s)
+        out.append(w * (1 + float(cfg["rho"]) * math.log1p(v)) * (1 + float(cfg["mu"]) * math.log(i + 1)))
+    return out
+
+
+def _aging_levels(e: dict, cfg: dict) -> list[float]:
+    """T_i ngay sau từng bài; giữ lại trong chỉ mục vì không phụ thuộc mốc t."""
+    key = tuple(float(cfg[k]) for k in ("h0_hours", "aging_hours", "rho", "mu", "velocity_half_life_hours", "repeat_weight",
+                                        "dup_weight"))
+    if e.get("aging_key") != key:
+        hours = [x / 3600 for x in e["ts"]]
+        level, T = [], 0.0
+        for i, inc in enumerate(aging_increments(hours, e["src"], e["title"], e["dup"], cfg)):
+            T = (T * math.exp(-_hazard(hours[i] - hours[i - 1], cfg)) if i else 0.0) + inc
+            level.append(T)
+        e["aging_key"], e["aging"] = key, level
+    return e["aging"]
+
+
 def window_baseline(b: list[float], t: datetime, window_hours: float) -> float:
     n = max(1, math.ceil(window_hours))
     return sum(b[(t - timedelta(hours=j)).hour] for j in range(1, n + 1)) / n
 
 
 def score_at(idx: EventIndex, t: datetime, cfg: dict, b: list[float]) -> list[dict]:
-    """Mọi sự kiện có ≥ 1 bài trong (t − W, t] và ≥ min_so_bai bài đến t, sắp theo score giảm dần."""
-    tt, win = t.timestamp(), cfg["window_hours"] * 3600
-    cand = set(idx.eid[bisect_right(idx.ts, tt - win):bisect_right(idx.ts, tt)])
-    bw = window_baseline(b, t, cfg["window_hours"])
+    """Mọi sự kiện có ≥ min_so_bai bài đến t và ≥ 1 bài trong (t − W, t] (aging: điểm ≥ min_score thay cho cửa sổ W), sắp theo
+    score giảm dần."""
     formula = cfg.get("formula", "decay")
-    if formula not in ("decay", "gravity"):
-        raise ValueError(f"formula phải là decay hoặc gravity, không phải {formula!r}")
+    if formula not in ("aging", "decay", "gravity"):
+        raise ValueError(f"formula phải là aging, decay hoặc gravity, không phải {formula!r}")
+    tt, win = t.timestamp(), cfg["window_hours"] * 3600
+    cand = set(idx.eid[bisect_right(idx.ts, tt - lookback_hours(cfg) * 3600):bisect_right(idx.ts, tt)])
+    if formula == "aging":
+        return _score_aging(idx, cand, tt, win, cfg)
+    bw = window_baseline(b, t, cfg["window_hours"])
     half = float(cfg.get("half_life_hours", 3.0)) * 3600
     rows = []
     for eid in cand:
@@ -160,6 +228,22 @@ def score_at(idx: EventIndex, t: datetime, cfg: dict, b: list[float]) -> list[di
             v = f["so_bai_3h"] / bw
             s = f["n_nguon_hd"] ** cfg["alpha"] * math.log1p(v) / (f["tuoi_gio"] + 2) ** cfg["gravity"]
         rows.append({"event_id": eid, "score": s, "van_toc": v, **f})
+    rows.sort(key=lambda r: (-r["score"], -r["so_bai_3h"], r["event_id"]))
+    return rows
+
+
+def _score_aging(idx: EventIndex, cand: set[str], tt: float, win: float, cfg: dict) -> list[dict]:
+    hv, rows = float(cfg["velocity_half_life_hours"]) * 3600, []
+    for eid in cand:
+        e = idx.ev[eid]
+        k = bisect_right(e["ts"], tt)
+        if k < cfg["min_so_bai"]:
+            continue
+        s = _aging_levels(e, cfg)[k - 1] * math.exp(-_hazard((tt - e["ts"][k - 1]) / 3600, cfg))
+        if s < cfg["min_score"]:
+            continue
+        rows.append({"event_id": eid, "score": s, "van_toc": sum(2.0 ** (-(tt - x) / hv) for x in e["ts"][:k]),
+                     **idx.features(eid, tt, win, cfg["dup_weight"])})
     rows.sort(key=lambda r: (-r["score"], -r["so_bai_3h"], r["event_id"]))
     return rows
 

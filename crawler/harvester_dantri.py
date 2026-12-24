@@ -75,7 +75,8 @@ THOI_SU_CHECK_CACHE_PATH = "dantri_thoisu_check_cache.jsonl"
 TARGET_CATEGORIES = set(SLUG_TO_CATEGORY.values()) | {CHINH_TRI_CATEGORY_LABEL}
 
 _GG_CAT_LIST_RE = re.compile(r'ggCatList\s*=\s*"([^"]+)"')
-_SITEMAP_FILENAME_DATE_RE = re.compile(r"Article-(\d{4}-\d{2}-\d{2})\.xml")
+# Từ 12/2026 Dân Trí đặt tên sitemap chữ thường (sitemaps/article-2026-12-01.xml); trước đó là Article-….
+_SITEMAP_FILENAME_DATE_RE = re.compile(r"article-(\d{4}-\d{2}-\d{2})\.xml", re.IGNORECASE)
 
 
 def _make_session() -> requests.Session:

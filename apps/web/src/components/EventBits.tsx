@@ -43,8 +43,9 @@ export function EventErrorBox({ error, onRetry }: { error: unknown; onRetry?: ()
       <div className="error-box info" role="alert" data-testid="no-run">
         <strong>Chưa có kết quả pipeline sự kiện trên máy chủ.</strong>
         <span className="detail">
-          Người quản trị chạy <code>make pipeline</code> (tạo <code>data/runs/&lt;run_id&gt;/</code>) hoặc đặt{" "}
-          <code>EVENTS_RUN_DIR</code>, rồi khởi động lại API. Trang dữ liệu bài báo trong khu Quản trị vẫn dùng được.
+          Nếu hệ thống mới bật lần đầu: chờ cào xong và worker chạy xong vòng đầu, rồi bấm Thử lại. Nếu API đọc kết quả từ
+          file: chạy <code>make pipeline</code> hoặc đặt <code>EVENTS_RUN_DIR</code>, rồi khởi động lại API. Trang dữ liệu
+          bài báo trong khu Quản trị vẫn dùng được.
         </span>
         {onRetry && <button type="button" className="btn-ghost sm" onClick={onRetry}>Thử lại</button>}
       </div>

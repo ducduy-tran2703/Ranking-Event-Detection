@@ -89,7 +89,7 @@ CATEGORY_ALIASES = {
     "khoa hoc - cong nghe": "Khoa học – Công nghệ", "phap luat": "Pháp luật", "suc khoe": "Sức khỏe",
     "y te": "Sức khỏe", "the gioi": "Thế giới", "quoc te": "Thế giới", "the thao": "Thể thao", "van hoa": "Văn hóa",
 }
-MAX_SERIES_POINTS = 24 * 21          # sự kiện dài nhất của run v2 ~60 giờ; chặn trên phòng run khác
+MAX_SERIES_HOURS = 24 * 21           # sự kiện dài nhất của run v2 ~60 giờ; chặn trên phòng run khác
 NO_RUN_MESSAGE = ("Chưa có kết quả pipeline sự kiện: chạy `make pipeline` (→ data/runs/<run_id>/) "
                   "hoặc đặt EVENTS_RUN_DIR rồi khởi động lại API.")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -301,7 +301,8 @@ class EventStore:
             src_ts.setdefault(r["source"], []).append(ts)
             self.articles.setdefault(r["event_id"], []).append(
                 {"article_id": r["article_id"], "published_at": r["published_at"], "ts": ts, "source": r["source"],
-                 "category": r.get("category") or None, "title": r.get("title", ""), "is_medoid": r.get("is_medoid") == "1"})
+                 "category": r.get("category") or None, "title": r.get("title", ""), "is_medoid": r.get("is_medoid") == "1",
+                 "dup_group_id": r.get("dup_group_id")})
         for eid, xs in self.articles.items():
             xs.sort(key=lambda a: a["ts"])
             cats = Counter(c for c in (norm_category(a["category"]) for a in xs) if c)
@@ -417,7 +418,7 @@ class EventStore:
                      first_seen=r["first_seen"], last_seen=r["last_seen"], first_ts=first.timestamp(),
                      last_ts=last.timestamp(), medoid_title=medoid, tong_diem=_f(r.get("tong_diem", "")),
                      diem_cao_nhat=_f(r.get("diem_cao_nhat", "")), luc_cao_nhat=r.get("luc_cao_nhat") or None,
-                     so_gio_trong_top10=int(r.get("so_gio_trong_top10") or 0), key=fold(f"{ten} {medoid}"))
+                     so_gio_trong_top10=int(float(r.get("so_gio_trong_top10") or 0)), key=fold(f"{ten} {medoid}"))
 
     # ------------------------------------------------------------------ lưới mốc
     def _k(self, ts: float) -> int:
@@ -510,18 +511,19 @@ class EventStore:
                 "items": [e.summary() for e in hits[(page - 1) * page_size: page * page_size]]}
 
     def series(self, event_id: str) -> tuple[list[dict[str, Any]], bool]:
-        """Số bài theo giờ + điểm xu hướng tính lại (score_at) trên lưới mốc của run, từ trước bài đầu tới khi hết
-        bài trong cửa sổ W. → (điểm, bị cắt bớt?)."""
+        """Số bài mỗi mốc + điểm xu hướng tính lại (score_at) trên lưới mốc của run, từ trước bài đầu tới khi chắc chắn hết
+        điểm (`trending.lookback_hours` sau bài cuối). → (điểm, bị cắt bớt?)."""
         arts = self.articles.get(event_id, [])
         if not arts:
             return [], False
-        idx = trending.EventIndex([{"event_id": event_id, "ts": a["ts"], "source": a["source"], "title": a["title"]}
-                                   for a in arts])
-        win_s = float(self.cfg["window_hours"]) * 3600
+        idx = trending.EventIndex([{"event_id": event_id, "ts": a["ts"], "source": a["source"], "title": a["title"],
+                                    "article_id": a["article_id"], "dup_group_id": a["dup_group_id"]} for a in arts])
+        win_s = trending.lookback_hours(self.cfg) * 3600
         k0 = math.ceil((arts[0]["ts"] - self.grid0) / self.step_s - 1e-9) - 1     # một mốc trước bài đầu
         k1 = math.ceil((arts[-1]["ts"] + win_s - self.grid0) / self.step_s - 1e-9) + 1
-        cut = k1 - k0 + 1 > MAX_SERIES_POINTS
-        k1 = min(k1, k0 + MAX_SERIES_POINTS - 1)
+        limit = int(MAX_SERIES_HOURS * 3600 / self.step_s)
+        cut = k1 - k0 + 1 > limit
+        k1 = min(k1, k0 + limit - 1)
         ts_all = [a["ts"] for a in arts]
         out = []
         for k in range(k0, k1 + 1):

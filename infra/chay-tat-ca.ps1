@@ -335,7 +335,11 @@ function Start-ApiService {
     Write-Step "API backend"
     $cmd = "uv run --group embed uvicorn apps.api.main:app --host 127.0.0.1 --port $ApiPort --reload --reload-dir src --reload-dir apps/api"
     if (Start-BgService "api" $cmd) {
-        [void](Wait-HttpReady "api" "http://127.0.0.1:$ApiPort/api/trending" 240)
+        # /api/health chi tra loi khi API da nap xong; /api/trending tra 503 khi DB chua co su kien (may moi cai)
+        if ((Wait-HttpReady "api" "http://127.0.0.1:$ApiPort/api/health" 240) -and
+            -not (Test-HttpOk "http://127.0.0.1:$ApiPort/api/trending" 5)) {
+            Write-Warn "Chua co su kien: bang xu huong tu hien sau khi cao xong va worker chay xong vong dau."
+        }
     }
 }
 
