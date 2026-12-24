@@ -9,7 +9,11 @@ import requests
 
 
 class SourceBlocked(RuntimeError):
-    pass
+    """The site refused us. `retry=False`: waiting cannot help (robots.txt forbids the URL). `retry_after`: seconds the site
+    asked for. `redirect_url`: the requested URL, when the refusal was a redirect (it may concern that page only)."""
+    def __init__(self, message, *, retry=True, retry_after=None, redirect_url=None):
+        super().__init__(message)
+        self.retry, self.retry_after, self.redirect_url = retry, retry_after, redirect_url
 
 
 class CrawlStopped(RuntimeError):
@@ -36,6 +40,7 @@ class SourceClient:
         self.settings = settings
         self.stop = stop
         self.blocked = threading.Event()
+        self.cause = None
         self.lock = threading.Lock()
         self.local = threading.local()
         self.next_request = 0.0
@@ -53,7 +58,16 @@ class SourceClient:
         if self.stop.is_set():
             raise CrawlStopped("Application is shutting down")
         if self.blocked.is_set():
-            raise SourceBlocked(f"{self.source}: source paused after HTTP block")
+            raise SourceBlocked(f"{self.source}: source paused after HTTP block: {self.cause}",
+                                retry=self.cause.retry, retry_after=self.cause.retry_after)
+
+    def _block(self, message, **details):
+        """Stop every worker of this source, keeping the first refusal as the reason."""
+        exc = SourceBlocked(message, **details)
+        with self.lock:
+            self.cause = self.cause or exc
+            self.blocked.set()
+        return exc
 
     def _wait(self, seconds):
         end = time.monotonic() + seconds
@@ -90,15 +104,13 @@ class SourceClient:
                     response = self._get_raw(robots_url)
                 except requests.HTTPError as exc:
                     if exc.response is not None and exc.response.status_code == 401:
-                        self.blocked.set()
-                        raise SourceBlocked(f"{self.source} robots.txt requires authentication") from exc
+                        raise self._block(f"{self.source} robots.txt requires authentication") from exc
                     if exc.response is None or exc.response.status_code not in (404, 410):
                         raise
                     parser.parse([])
                 else:
                     if "<html" in response.text.lower():
-                        self.blocked.set()
-                        raise SourceBlocked(f"{self.source} robots.txt returned HTML")
+                        raise self._block(f"{self.source} robots.txt returned HTML")
                     parser.parse(response.text.splitlines())
                     delay = parser.crawl_delay(self.user_agent)
                     if delay:
@@ -107,8 +119,7 @@ class SourceClient:
                             self.next_request = max(self.next_request, time.monotonic() + self.delay)
                 self.robots[origin] = parser
             if not parser.can_fetch(self.user_agent, url):
-                self.blocked.set()
-                raise SourceBlocked(f"robots.txt disallows {url}")
+                raise self._block(f"robots.txt disallows {url}", retry=False)
 
     def _get_raw(self, url):
         for attempt in range(4):
@@ -126,12 +137,13 @@ class SourceClient:
                     response = self._session().get(
                         current, timeout=self.settings.timeout, allow_redirects=False)
                     if response.status_code in (403, 428, 429):
-                        self.blocked.set()
-                        raise SourceBlocked(f"{self.source}: HTTP {response.status_code} at {current}")
+                        wait = str(response.headers.get("Retry-After") or "")
+                        raise self._block(f"{self.source}: HTTP {response.status_code} at {current}",
+                                          retry_after=int(wait) if wait.isdigit() else None)
                     if response.is_redirect:
                         if self.source in STOP_ON_REDIRECT_SOURCES:
-                            self.blocked.set()
-                            raise SourceBlocked(f"{self.source} redirected at {current}; inspect before continuing")
+                            raise self._block(f"{self.source} redirected at {current}; inspect before continuing",
+                                              redirect_url=url)
                         from urllib.parse import urljoin
                         current = urljoin(current, response.headers["Location"])
                         response.close()
