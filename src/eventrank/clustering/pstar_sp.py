@@ -6,8 +6,8 @@
 - Bài đã gán không bao giờ đổi cụm, cụm không gộp với nhau.
 - Cụm mở với bài đăng lúc t khi t − t_mới ≤ E và t_cũ − t ≤ E. Chỉ xét GIỜ ĐĂNG, không xét giờ cào: bài đến muộn được đối
   chiếu với các cụm còn mở vào lúc nó đăng.
-- `cuts` (giờ đăng bài đầu tiên sau mỗi lần hệ thống nghỉ lâu, tăng dần): bài và cụm ở hai phía một lần nghỉ không vào chung,
-  dù cụm chưa quá E. Bài sau khi bật lại chỉ gom với nhau.
+- `cuts` (mốc hệ thống tắt lâu, tăng dần): bài và cụm ở hai phía một mốc không vào chung, dù cụm chưa quá E. Bài cào bù sau
+  khi bật lại chỉ gom với nhau.
 - `kind` (số nguyên cho từng bài), `seed_kind` (cho từng cụm có sẵn): bài chỉ vào cụm cùng loại; cụm mới mang loại của bài mở nó.
   Dùng cho bản tin giá hằng ngày (clustering/price_series.py).
 - Hoà điểm → cụm có mã nhỏ hơn (người gọi đánh mã theo thứ tự mở cụm).
@@ -46,14 +46,6 @@ class SpConfig:
 
 def _kernel(dt: np.ndarray, sigma_hours: float) -> np.ndarray:
     return np.exp(-((dt / HOUR) ** 2) / (2 * sigma_hours ** 2))
-
-
-def gaps(times: np.ndarray, min_hours: float) -> list[tuple[float, float]]:
-    """Các khoảng (giờ đăng bài cuối trước, giờ đăng bài đầu sau) dài hơn `min_hours` không có bài nào của bất kỳ báo nào: hệ
-    thống đã nghỉ lâu hơn khoảng cào bù. Lúc chạy bình thường khoảng hở dài nhất đo được là 4 giờ (28/11–09/12/2026)."""
-    t = np.sort(np.asarray(times, dtype=np.float64))
-    k = np.nonzero(np.diff(t) > min_hours * HOUR)[0]
-    return [(float(t[i]), float(t[i + 1])) for i in k]
 
 
 def assign(E: np.ndarray, T: sp.csr_matrix, times: np.ndarray, seed: np.ndarray, cfg: SpConfig,

@@ -16,9 +16,7 @@ gamma: 0.20
 sigma_hours: 12
 expire_days: 3                             # sự kiện quá 3 ngày không có bài mới thì đóng (khớp worker.closed_after_hours = 72)
 tau: 0.78
-# Khởi động lại sau khi nghỉ lâu: hơn `gap_hours` giờ không có bài nào của báo nào (bình thường nhiều nhất 4 giờ) thì mọi sự kiện
-# trước lần nghỉ ngừng nhận bài, dù chưa quá `expire_days`; bài cào bù chỉ gom với nhau. Để trống = chỉ đóng theo tuổi.
-gap_hours: 12
+# Hệ thống tắt hơn 3 ngày thì sự kiện cũ đóng hết khi bật lại: worker.downtime_hours trong configs/pipeline.yaml.
 # Bản tin giá vàng, bạc, USD, xăng dầu (nhận ra bằng tiêu đề, clustering/price_series.py): mỗi loại, mỗi ngày một sự kiện, đóng khi sang
 # ngày hôm sau. F1 trên thang12_0309 tăng 0,004 [0,002; 0,006]; docs/ket-qua-thu-nghiem/tin_gia_hang_ngay.md. false = tắt.
 price_series: true

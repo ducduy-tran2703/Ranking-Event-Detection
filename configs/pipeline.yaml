@@ -75,3 +75,6 @@ worker:
   rescore_hours: 6             # tính lại điểm của chừng này giờ gần nhất mỗi vòng (bài đến muộn, cụm đổi)
   backfill_hours: 48           # bù tối đa chừng này giờ khi worker nghỉ lâu hoặc vừa đổi trend_version
   closed_after_hours: 168      # sự kiện không có bài mới quá chừng này → closed (khớp window_days: 7 của P★-agglo; P★-sp: 72)
+  # Hệ thống tắt hơn chừng này giờ (không bài nào vào DB) → khi bật lại, mọi sự kiện cũ đóng, bài cào bù chỉ gom với nhau. Tắt ngắn hơn thì
+  # sự kiện vẫn mở và nhận bài tiếp. Khớp CRAWLER_CATCH_UP_DAYS = 3 của crawler. Rỗng = chỉ đóng theo closed_after_hours.
+  downtime_hours: 72

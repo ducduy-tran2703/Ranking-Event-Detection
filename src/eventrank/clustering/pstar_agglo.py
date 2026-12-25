@@ -4,8 +4,7 @@
 
 - Gộp dần từ hai cụm giống nhau nhất, dừng khi không còn hai cụm nào có điểm TRUNG BÌNH giữa các bài đạt `tau`.
 - Hai bài đăng cách nhau quá `window_days` ngày, hoặc khác `group`, coi như xa nhất (điểm −s_max, s_max = 1 + β + γ).
-- `group` (số nguyên cho từng bài) dùng cho bản tin giá hằng ngày và cho hai phía một lần hệ thống nghỉ lâu. Vì cặp khác nhóm luôn
-  xa nhất nên gom riêng từng nhóm cho cùng kết quả.
+- `group` (số nguyên cho từng bài) dùng cho bản tin giá hằng ngày. Vì cặp khác nhóm luôn xa nhất nên gom riêng từng nhóm cho cùng kết quả.
 - Chỉ dựng cây trong từng thành phần liên thông của đồ thị s ≥ tau. Trung bình ≥ tau thì phải có ít nhất một cặp ≥ tau, nên hai thành
   phần khác nhau không bao giờ gộp, và kết quả giống hệt một cây trên cả cửa sổ (test `test_khop_ban_tham_chieu…`). Trên 5.734 bài của
   thang12_0309, thành phần lớn nhất khoảng 700 bài.

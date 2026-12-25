@@ -9,12 +9,14 @@ Mỗi vòng làm theo TRẠNG THÁI trong DB (không nhớ gì trong RAM), nên 
 - `recluster`: chỉ chạy khi có bài chưa thuộc sự kiện nào. Cách gom chọn bằng `worker.clustering_config`:
   - `pstar_agglo` (đang dùng, `recluster`): đánh dấu bài gần trùng báo khác (`dup_group_id`, không bỏ bài nào), gom lại mọi bài của
     7 ngày gần nhất, rồi `reconcile` khớp cụm mới với sự kiện cũ để giữ mã. Bài đã gán có thể đổi sự kiện, sự kiện có thể gộp;
-    mọi lần đổi ghi vào `event_assignment_log`. Sau khi hệ thống nghỉ lâu, sự kiện cũ đóng lại và bài cào bù chỉ gom với nhau.
+    mọi lần đổi ghi vào `event_assignment_log`.
   - `pstar_sp` (`assign_stream`): xếp bài mới theo giờ đăng, gán lần lượt vào sự kiện đang mở hoặc mở sự kiện mới. Bài đã gán không đổi chỗ.
   - `agglo` (`recluster`): như `pstar_agglo` nhưng chỉ dùng embedding, không có TF-IDF, thời gian và các luật kèm theo.
 - `name`: xem `_needs_name`. Bài càng mới trọng số càng lớn (naming/recent.py), nên tên đổi theo diễn biến. Thiếu mô hình thì dùng
   tiêu đề, đặt lại khi có mô hình. Tên editor không bị đổi.
 - `trend`: tính lại các mốc nửa giờ gần nhất (bài có thể đến muộn hơn giờ đăng).
+- Đóng sự kiện (`_closing_time`): 7 ngày không có bài mới; hoặc hệ thống vừa tắt hơn 3 ngày thì mọi sự kiện cũ đóng, bài cào bù chỉ gom với nhau.
+  Tắt dưới 3 ngày thì gom tiếp như thường. Sự kiện đã đóng không nhận bài nữa.
 
 "Bây giờ" luôn lấy từ `app_now()`: cùng code chạy được với bài thật và với phát lại (`make ingest-replay`).
 Tên mô hình KHÔNG được sinh cho sự kiện giao cửa sổ tập test đặt tên (EVENTS_HIDE_NAMES_WINDOW), như `db_import`.
@@ -47,7 +49,7 @@ from eventrank.clustering.lexical import matrix as term_matrix
 from eventrank.clustering.price_series import MIXED, cluster_key, day_of, price_key
 from eventrank.clustering.pstar_agglo import AggloConfig
 from eventrank.clustering.pstar_agglo import cluster as cluster_star
-from eventrank.clustering.pstar_sp import SpConfig, assign, gaps
+from eventrank.clustering.pstar_sp import SpConfig, assign
 from eventrank.common import db
 from eventrank.embeddings.encode import encode, head_text
 from eventrank.ingest import clock
@@ -65,7 +67,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CONFIG = ROOT / "configs/pipeline.yaml"
 WORKER_DEFAULTS = {"interval_seconds": 300, "pending_max_age_days": 7, "lock_min_size": None, "min_lock_jaccard": 0.0,
                    "rename_growth": 1.5, "rename_new_weight": 0.5,
-                   "rescore_hours": 6, "backfill_hours": 48, "closed_after_hours": 48}
+                   "rescore_hours": 6, "backfill_hours": 48, "closed_after_hours": 48, "downtime_hours": 72}
 _LOCK_KEY = 0x6576656E74776B72   # "eventwkr": chỉ một worker trên mỗi DB
 HOUR = timedelta(hours=1)
 NO_LOCK = 10**9                  # lock_min_size rỗng: không sự kiện nào đủ lớn để bị khoá
@@ -300,10 +302,11 @@ def recluster(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, logf: 
             "SELECT a.article_id, a.published_at, v.vec, ea.event_id, a.title FROM articles a "
             "JOIN article_embeddings v ON v.article_id = a.article_id AND v.model_version = %s "
             "AND v.content_hash = a.content_hash LEFT JOIN event_articles ea ON ea.article_id = a.article_id "
-            "WHERE a.published_at BETWEEN %s AND %s ORDER BY a.published_at, a.article_id", (mv, low, now)).fetchall()
-        down: list[tuple[datetime, datetime]] = []
-        if star:
-            rows, labels, info, down = _cluster_star(conn, cfg, star, rows, new, run_id)
+            "LEFT JOIN events e ON e.event_id = ea.event_id "
+            "WHERE a.published_at BETWEEN %s AND %s AND (NOT %s OR e.event_id IS NULL OR e.last_seen >= %s) "
+            "ORDER BY a.published_at, a.article_id", (mv, low, now, star is not None, _closing_time(conn, cfg, now))).fetchall()
+        if star:                                              # rows không có sự kiện đã đóng: bài cào bù đăng gần nó cũng không mở lại được
+            labels, info = _cluster_star(conn, cfg, star, rows, new, run_id)
         else:
             labels, info = clustering.cluster(_vectors(rows), np.array([r[1].timestamp() for r in rows]), cc)
         ids, published = [r[0] for r in rows], {r[0]: r[1] for r in rows}
@@ -320,7 +323,6 @@ def recluster(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, logf: 
             _apply(conn, cfg, plan, prev, published, run_id, now, "recluster")
         stats.update(n_window=len(ids), n_new_articles=len(new), n_new_events=len(plan.new_events), n_moved=n_moved,
                      n_merged=len(plan.merges), **info)
-    _log_downtimes(down, logf)
     logf(f"gom lại {len(ids)} bài: {len(new)} bài mới, {len(plan.new_events)} sự kiện mới, {n_moved} bài đổi sự kiện, "
          f"gộp {len(plan.merges)} sự kiện")
     return len(new)
@@ -331,47 +333,40 @@ def _vectors(rows: list[tuple]) -> np.ndarray:
 
 
 def _cluster_star(conn: psycopg.Connection, cfg: WorkerConfig, star: AggloConfig, rows: list[tuple], new: dict[str, datetime],
-                  run_id: int) -> tuple[list[tuple], np.ndarray, dict[str, int], list[tuple[datetime, datetime]]]:
-    """P★-agglo (clustering/pstar_agglo.py) trên các bài của cửa sổ → (bài thật sự được gom, nhãn, số liệu, các lần hệ thống nghỉ).
-    Phần cửa sổ nằm trước một lần nghỉ và không có bài mới thì bỏ ra ngoài: sự kiện ở đó đã đóng, giữ nguyên."""
+                  run_id: int) -> tuple[np.ndarray, dict[str, int]]:
+    """P★-agglo (clustering/pstar_agglo.py) trên các bài của cửa sổ → (nhãn, số liệu)."""
     cc = cfg.cluster
     n_dup = stream_state.mark_near_duplicates(conn, list(new))
-    reach = timedelta(days=star.window_days)
-    down = _downtimes(conn, cfg, min(new.values()) - reach, max(new.values()) + reach, new.values())
     times = np.array([r[1].timestamp() for r in rows])
-    side = np.searchsorted([on.timestamp() for _, on in down], times, side="right")
-    keep = np.isin(side, side[[r[0] in new for r in rows]])
-    rows, times, side = [r for r, k in zip(rows, keep, strict=True) if k], times[keep], side[keep]
     price = [price_key(r[4], r[1]) if cc.get("price_series") else None for r in rows]
-    code: dict[tuple, int] = {}
-    group = np.array([code.setdefault(g, len(code)) for g in zip(side.tolist(), price, strict=True)])
+    code: dict[str | None, int] = {}
+    group = np.array([code.setdefault(k, len(code)) for k in price])
     T = None
     if star.beta:
         T = term_matrix(stream_state.tfidf_vectors(
             conn, [r[0] for r in rows], [r[1] for r in rows], cc["lexical_version"], float(cc["idf_days"]), float(cc["max_df"]),
             on_progress=lambda d, t: _report_progress(conn, run_id, d, t)))
     labels, info = cluster_star(_vectors(rows), T, times, star, group)
-    return rows, labels, {"n_near_dup": n_dup, "n_downtimes": len(down), "largest_component": info["largest_component"],
-                          "n_price": sum(k is not None and r[0] in new for k, r in zip(price, rows, strict=True))}, down
+    return labels, {"n_near_dup": n_dup, "largest_component": info["largest_component"],
+                    "n_price": sum(k is not None and r[0] in new for k, r in zip(price, rows, strict=True))}
 
 
-def _downtimes(conn: psycopg.Connection, cfg: WorkerConfig, low: datetime, high: datetime,
-               new: Iterable[datetime] = ()) -> list[tuple[datetime, datetime]]:
-    """Các lần hệ thống nghỉ lâu thấy được từ giờ đăng của các bài đã gán trong [low, high] và các bài mới: [(giờ đăng bài cuối trước
-    khi nghỉ, giờ đăng bài đầu sau khi nghỉ)]. Suy từ giờ đăng, không từ nhật ký chạy, nên vòng nào trong đợt cào bù cũng cho cùng
-    kết quả. `gap_hours` trống = không xét."""
-    cc = cfg.cluster
-    if not cc.get("gap_hours"):
-        return []
-    old = [r[0] for r in conn.execute("SELECT a.published_at FROM event_articles ea JOIN articles a ON a.article_id = ea.article_id "
-                                      "WHERE a.published_at BETWEEN %s AND %s", (low, high))]
-    found = gaps(np.array([t.timestamp() for t in [*old, *new]]), float(cc["gap_hours"]))
-    return [(datetime.fromtimestamp(a, ES.VN), datetime.fromtimestamp(b, ES.VN)) for a, b in found]
+def _stopped_at(conn: psycopg.Connection, cfg: WorkerConfig) -> datetime | None:
+    """Lúc hệ thống tắt, nếu đã có lần tắt hơn `downtime_hours` giờ: giờ bài cuối cùng vào DB trước lần tắt gần nhất (tính cả lần tắt chưa
+    có bài mới nào sau đó). Nhìn giờ vào DB chứ không nhìn giờ đăng: tắt 3,2 ngày rồi cào bù 3 ngày thì giờ đăng chỉ hở vài giờ. Một báo
+    bị chặn không tính là tắt, vì các báo khác vẫn có bài vào. Phát lại Silver (`replay`) thì không xét: giờ vào DB là giờ thật."""
+    hours = cfg.worker["downtime_hours"]
+    if not hours or clock.read_clock(conn).mode != "real":
+        return None
+    return conn.execute("SELECT max(off) FROM (SELECT crawled_at AS off, lead(crawled_at, 1, now()) OVER (ORDER BY crawled_at) AS back "
+                        "FROM articles) x WHERE back - off > %s", (timedelta(hours=hours),)).fetchone()[0]
 
 
-def _log_downtimes(down: list[tuple[datetime, datetime]], logf: Callable[[str], None]) -> None:
-    for off, on in down:
-        logf(f"hệ thống đã nghỉ, không có bài nào từ {off.isoformat()[:16]} đến {on.isoformat()[:16]}: sự kiện trước đó không nhận bài mới")
+def _closing_time(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime) -> datetime:
+    """Sự kiện có bài mới nhất đăng trước mốc này thì đóng: `closed_after_hours` giờ trước, hoặc lúc hệ thống tắt nếu đã tắt hơn
+    `downtime_hours` giờ."""
+    by_age = now - timedelta(hours=cfg.worker["closed_after_hours"])
+    return max(by_age, _stopped_at(conn, cfg) or by_age)
 
 
 def _price_kinds(seeds: stream_state.Seeds, new: list[tuple[str, datetime]]) -> tuple[np.ndarray, np.ndarray]:
@@ -403,7 +398,7 @@ def assign_stream(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, lo
         n_dup = stream_state.mark_near_duplicates(conn, ids)
         E_new = np.stack([np.frombuffer(r[2], dtype="<f4") for r in new])
         reach = timedelta(days=sp_cfg.expire_days)
-        down = _downtimes(conn, cfg, new[0][1] - reach, new[-1][1] + reach, published.values())
+        off = _stopped_at(conn, cfg)
         seeds = stream_state.load_seeds(conn, mv, new[0][1] - reach, new[-1][1] + reach, E_new.shape[1])
         order, times = seeds.article_ids + ids, seeds.published + [r[1] for r in new]
         docs = [((), ())] * len(order)
@@ -414,7 +409,7 @@ def assign_stream(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, lo
         kind, seed_kind = _price_kinds(seeds, [(r[3], r[1]) for r in new]) if cc.get("price_series") else (None, None)
         labels = assign(np.concatenate([seeds.E, E_new]), term_matrix(docs), np.array([t.timestamp() for t in times]),
                         np.concatenate([seeds.cluster, np.full(len(ids), -1)]), sp_cfg,
-                        cuts=np.array([on.timestamp() for _, on in down]), kind=kind, seed_kind=seed_kind)[len(seeds.article_ids):]
+                        cuts=np.array([off.timestamp()] if off else []), kind=kind, seed_kind=seed_kind)[len(seeds.article_ids):]
         taken = {r[0] for r in conn.execute("SELECT event_id FROM events WHERE substring(event_id, 2, 8) >= %s",
                                             (_vn_day(new[0][1]),)).fetchall()}
         target, plan = dict(enumerate(seeds.event_ids)), Plan()
@@ -427,9 +422,8 @@ def assign_stream(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime, lo
         with conn.transaction():
             _apply(conn, cfg, plan, {}, published, run_id, now, "fast")
         stats.update(n_window=len(order), n_new_articles=len(ids), n_new_events=len(plan.new_events), n_moved=0, n_merged=0,
-                     n_near_dup=n_dup, n_downtimes=len(down),
+                     n_near_dup=n_dup,
                      n_price=int((kind[len(seeds.article_ids):] > 0).sum()) if kind is not None else 0)
-    _log_downtimes(down, logf)
     logf(f"gán {len(ids)} bài mới: {len(plan.new_events)} sự kiện mới, {len(ids) - len(plan.new_events)} bài vào sự kiện đã có, "
          f"{n_dup} bài gần trùng báo khác")
     return len(ids)
@@ -703,12 +697,8 @@ def _summarize_scores(conn: psycopg.Connection, version: str, event_ids: set[str
 
 # ---------------------------------------------------------------------- vòng lặp
 def close_stale(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime) -> int:
-    """Đóng sự kiện quá `closed_after_hours` giờ không có bài mới, sự kiện có bài cuối nằm trước lần hệ thống nghỉ lâu gần nhất, và bản tin
-    giá của những ngày trước."""
-    n, limit = 0, now - timedelta(hours=cfg.worker["closed_after_hours"])
-    if down := _downtimes(conn, cfg, limit, now):
-        off, on = down[-1]
-        limit = max(limit, off + (on - off) / 2)
+    """Đóng sự kiện có bài mới nhất đăng trước `_closing_time` và bản tin giá của những ngày trước."""
+    n = 0
     if cfg.cluster.get("price_series"):
         today = now.astimezone(ES.VN).date()
         titles: dict[str, list[str | None]] = {}
@@ -719,7 +709,7 @@ def close_stale(conn: psycopg.Connection, cfg: WorkerConfig, now: datetime) -> i
         past = [e for e, ks in titles.items() if (k := cluster_key(ks)) and (k == MIXED or day_of(k) < today)]
         n = conn.execute("UPDATE events SET status = 'closed', updated_at = now() WHERE event_id = ANY(%s)", (past,)).rowcount
     return n + conn.execute("UPDATE events SET status = 'closed', updated_at = now() WHERE status = 'open' AND last_seen < %s",
-                        (limit,)).rowcount
+                            (_closing_time(conn, cfg, now),)).rowcount
 
 
 def run_cycle(conn: psycopg.Connection, cfg: WorkerConfig, *, encoder=None, generator=None,
