@@ -1,7 +1,10 @@
-"""Trạng thái gom cụm P★-sp đọc/ghi trong Postgres (dùng bởi serving/worker.py).
+"""Dữ liệu gom cụm mà worker đọc/ghi trong Postgres (dùng bởi serving/worker.py).
 
-Worker không nhớ gì trong RAM: mỗi vòng dựng lại các cụm đang mở từ `events` ⋈ `event_articles` ⋈ (`article_embeddings`,
-`article_terms`), nên chết giữa chừng thì vòng sau làm tiếp đúng chỗ. Phép tính nằm ở clustering/{pstar_sp,lexical,near_dup}.py.
+- TF-IDF của bài (`article_terms`) và nhóm bài gần trùng (`articles.dup_group_id`): dùng cho cả P★-agglo và P★-sp.
+- `load_seeds`: các cụm đang mở, chỉ P★-sp cần. P★-agglo gom lại cả cửa sổ nên không cần trạng thái cụm.
+
+Worker không nhớ gì trong RAM, nên chết giữa chừng thì vòng sau làm tiếp đúng chỗ. Phép tính nằm ở
+clustering/{pstar_agglo,pstar_sp,lexical,near_dup}.py.
 """
 from __future__ import annotations
 

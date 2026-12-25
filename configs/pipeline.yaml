@@ -63,16 +63,18 @@ export:
 
 # Worker chạy liên tục (python -m eventrank.serving.worker / make worker) — đọc/ghi Postgres, dùng chung mô hình và tham số ở trên.
 worker:
-  clustering_config: configs/clustering_pstar_sp.yaml   # xoá dòng này = gom như cũ (agglo, configs/clustering.yaml ở trên)
+  clustering_config: configs/clustering_pstar_agglo.yaml  # E5 + P★-agglo; gom tuần tự: configs/clustering_pstar_sp.yaml
   interval_seconds: 300        # giây giữa hai vòng (crawler 30 phút/lần)
   pending_max_age_days: 7      # bài đăng cũ hơn chừng này không được gán (khớp CRAWLER_MAX_ARTICLE_AGE_DAYS)
-  # Sự kiện từ chừng này bài trở lên chỉ lớn thêm, không tách (ý tưởng ở tong-hop 9.1). Rỗng = không khoá: chọn trên 14/09
-  # (không khoá F1 0,961; khoá ≥ 5 bài 0,957; ≥ 3 bài 0,949). Đặt số để ưu tiên event_id ổn định hơn độ chính xác cụm.
-  # (lock_min_size, min_lock_jaccard chỉ dùng khi gom agglo.)
+  # Sự kiện từ chừng này bài trở lên chỉ lớn thêm, không tách (ý tưởng ở tong-hop 9.1). Rỗng = không khoá: mọi số đo của P★-agglo là
+  # không khoá. Đặt số để ưu tiên event_id ổn định hơn độ chính xác cụm. Chỉ có tác dụng khi gom lại (P★-agglo, agglo).
   lock_min_size:
   min_lock_jaccard: 0.0        # chỉ có tác dụng khi có khoá: cụm phải trùng sự kiện khoá ít nhất chừng này mới được nhập
-  rename_growth: 1.5           # đặt lại tên khi số bài ≥ 1,5 lần lúc đặt tên trước,
+  rename_growth: 1.5           # đặt lại tên khi số bài tăng hoặc giảm từ 1,5 lần so với lúc đặt tên trước,
   rename_new_weight: 0.5       # hoặc khi các bài thêm sau lần đặt tên trước chiếm ≥ một nửa tổng trọng số theo độ mới
   rescore_hours: 6             # tính lại điểm của chừng này giờ gần nhất mỗi vòng (bài đến muộn, cụm đổi)
   backfill_hours: 48           # bù tối đa chừng này giờ khi worker nghỉ lâu hoặc vừa đổi trend_version
-  closed_after_hours: 72       # sự kiện không có bài mới quá chừng này → closed (khớp expire_days: 3 của P★-sp)
+  closed_after_hours: 168      # sự kiện không có bài mới quá chừng này → closed (khớp window_days: 7 của P★-agglo; P★-sp: 72)
+  # Hệ thống tắt hơn chừng này giờ (không bài nào vào DB) → khi bật lại, mọi sự kiện cũ đóng, bài cào bù chỉ gom với nhau. Tắt ngắn hơn thì
+  # sự kiện vẫn mở và nhận bài tiếp. Khớp CRAWLER_CATCH_UP_DAYS = 3 của crawler. Rỗng = chỉ đóng theo closed_after_hours.
+  downtime_hours: 72

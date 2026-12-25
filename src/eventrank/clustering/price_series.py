@@ -2,8 +2,8 @@
 
 Các bản tin này lặp lại gần như nguyên câu chữ từ ngày này sang ngày khác, nên embedding và TF-IDF đều kéo chúng về một cụm dài nhiều
 ngày, lẫn cả vàng với USD. Quy ước nhãn của bộ thang12_0309 (README mục 4.1) là mỗi ngày một sự kiện. Ở đây nhận ra bản tin bằng TIÊU ĐỀ
-và cho nó một khoá "<loại>_<YYYYMMDD>"; `pstar_sp.assign` chỉ cho bài vào sự kiện cùng khoá, bài thường chỉ vào sự kiện thường. Trong
-cùng khoá vẫn phải đạt ngưỡng tau, nên một bài nhận nhầm khó lẫn vào cụm giá.
+và cho nó một khoá "<loại>_<YYYYMMDD>". Hai bài khác khoá không bao giờ chung cụm, và bài thường không chung cụm với bản tin giá (P★-agglo:
+`group`; P★-sp: `kind`). Trong cùng khoá vẫn phải đạt ngưỡng tau, nên một bài nhận nhầm khó lẫn vào cụm giá.
 
 Số đo (experiments/clustering_selection/price_series.py, thang12_0309): docs/ket-qua-thu-nghiem/tin_gia_hang_ngay.md.
 """

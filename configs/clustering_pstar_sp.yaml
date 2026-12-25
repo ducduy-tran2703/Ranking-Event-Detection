@@ -1,9 +1,10 @@
-# Gom cụm tuần tự P★-sp của WORKER (make worker). Pipeline offline (make cluster / make pipeline) vẫn dùng configs/clustering.yaml.
+# Gom cụm tuần tự P★-sp + mast, KHÔNG dùng mặc định: worker đang chạy configs/clustering_pstar_agglo.yaml, có F1 cao hơn.
+# Dùng khi cần bài đã gán không bao giờ đổi sự kiện: trỏ worker.clustering_config sang tệp này và đặt worker.closed_after_hours: 72.
 # Mỗi bài mới, theo giờ đăng, vào sự kiện đang mở có điểm cao nhất nếu đạt `tau`, không thì mở sự kiện mới. Bài đã gán không đổi chỗ.
 #   điểm = cos(embedding, tâm) + beta·cos(TF-IDF, tâm) + gamma·½[G(cách bài mới nhất) + G(cách bài cũ nhất)]
 #
-# Tham số chọn trên 3 bộ có nhãn (VIMS, ktlab, thang12_0309), docs/ket-qua-thu-nghiem/chon_cau_hinh_gom_cum_0309.md và
-# chon_mo_hinh_e5_hay_mast.md. B-Cubed F1 trên thang12_0309: 0,880 [0,867; 0,892]; cấu hình cũ (e5 + agglo 48 giờ): 0,864 [0,845; 0,881].
+# B-Cubed F1: ktlab 0,904 [0,882; 0,923], thang12_0309 0,880 [0,867; 0,892]. Tham số chọn trên 3 bộ có nhãn (VIMS, ktlab, thang12_0309):
+# docs/ket-qua-thu-nghiem/chon_cau_hinh_gom_cum_0309.md.
 # Đổi bất kỳ giá trị nào → tăng algo_version. `tau` gắn với mô hình: đổi mô hình phải chọn lại.
 algo: pstar_sp
 algo_version: sp2                          # sp2 = sp1 + luật bản tin giá hằng ngày (price_series)
@@ -15,9 +16,7 @@ gamma: 0.20
 sigma_hours: 12
 expire_days: 3                             # sự kiện quá 3 ngày không có bài mới thì đóng (khớp worker.closed_after_hours = 72)
 tau: 0.78
-# Khởi động lại sau khi nghỉ lâu: hơn `gap_hours` giờ không có bài nào của báo nào (bình thường nhiều nhất 4 giờ) thì mọi sự kiện
-# trước lần nghỉ ngừng nhận bài, dù chưa quá `expire_days`; bài cào bù chỉ gom với nhau. Để trống = chỉ đóng theo tuổi.
-gap_hours: 12
+# Hệ thống tắt hơn 3 ngày thì sự kiện cũ đóng hết khi bật lại: worker.downtime_hours trong configs/pipeline.yaml.
 # Bản tin giá vàng, bạc, USD, xăng dầu (nhận ra bằng tiêu đề, clustering/price_series.py): mỗi loại, mỗi ngày một sự kiện, đóng khi sang
 # ngày hôm sau. F1 trên thang12_0309 tăng 0,004 [0,002; 0,006]; docs/ket-qua-thu-nghiem/tin_gia_hang_ngay.md. false = tắt.
 price_series: true
@@ -26,8 +25,3 @@ price_series: true
 lexical_version: pyvi_stop1941_v1
 idf_days: 1
 max_df: 0.85                               # từ có trong hơn 85 % số bài của cửa sổ → trọng số 0
-
-# Thay bằng E5 (không cần TF-IDF; F1 tương đương nhưng nhạy với tau hơn nhiều):
-#   algo_version: sp2e5, model: data/models/e5-v4-cosent-s43_2026-10-30, model_version: e5_v2_s43, prep: query,
-#   beta: 0, gamma: 0.05, tau: 0.85   (sigma_hours, expire_days giữ nguyên)
-# Quay lại cách gom cũ: xoá dòng worker.clustering_config trong configs/pipeline.yaml.
