@@ -1,9 +1,9 @@
-"""TF-IDF cho gom cụm P★-sp: tách từ, đếm từ, và trọng số với IDF trượt theo thời gian.
+"""TF-IDF cho gom cụm (P★-agglo, P★-sp): tách từ, đếm từ, và trọng số với IDF trượt theo thời gian.
 
 - Văn bản: tiêu đề + sapo + thân bài. NFC → tách từ pyvi (trên chữ gốc) → chữ thường → bỏ dấu câu → bỏ từ dừng.
 - IDF của một bài đăng lúc t đếm trên các bài đăng trong [t − `days`, t], gồm chính nó: idf(w) = ln((1 + n) / (1 + df(w))) + 1.
   Từ có trong hơn `max_df` số bài của cửa sổ bị trọng số 0. Vectơ = tf thô × idf, chuẩn hoá L2.
-- Vectơ của một bài tính MỘT lần lúc bài được gán rồi lưu lại (bảng article_terms), nên tâm cụm không đổi khi IDF trôi.
+- Vectơ của một bài tính MỘT lần lúc bài được gom lần đầu rồi lưu lại (bảng article_terms), nên điểm giữa hai bài không đổi khi IDF trôi.
 
 Từ dừng: stopwords/vietnamese-stopwords (MIT, © 2015 Van-Duyet Le), xem resources/LICENSE-vietnamese-stopwords.txt.
 Cách tính giống hệt thí nghiệm chọn cấu hình (experiments/clustering_selection); đổi cách tách từ hay danh sách từ dừng thì

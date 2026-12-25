@@ -1,0 +1,31 @@
+# Gom cụm của WORKER (make worker): P★-agglo + E5. Pipeline offline (make cluster / make pipeline) dùng configs/clustering.yaml.
+# Mỗi lần có bài mới, gom lại mọi bài của `window_days` ngày gần nhất bằng average-linkage, rồi khớp cụm mới với sự kiện cũ để giữ mã
+# sự kiện (serving/worker.py, `reconcile`). Hai cụm gộp khi điểm trung bình giữa các bài của chúng đạt `tau`:
+#   điểm(i, j) = cos(embedding) + beta·cos(TF-IDF) + gamma·exp(−(số giờ cách nhau)²/(2·sigma_hours²))
+#
+# Chọn vì có trung bình B-Cubed F1 trên ktlab và thang12_0309 cao nhất trong các hướng đã thử: 0,903 [0,892; 0,914], gồm ktlab 0,925 và
+# thang12_0309 0,882; sự kiện từ 2 bài 0,884. Số đo: docs/ket-qua-thu-nghiem/chon_mo_hinh_e5_hay_mast.md.
+# Đổi bất kỳ giá trị nào → tăng algo_version. `tau` gắn với mô hình: đổi mô hình phải chọn lại.
+algo: pstar_agglo
+algo_version: pa1
+model: data/models/e5-v4-cosent-s43_2026-10-30   # R2: models/embedding/e5_v2_s43_NguyenDinhHieu/model/ (tải: docs/handoff/worker.md)
+model_version: e5_v2_s43
+prep: query                                # NFC + "query: ", không tách từ; cắt 256 token, mean pooling
+beta: 0.25
+gamma: 0.10
+sigma_hours: 12
+window_days: 7                             # sự kiện quá 7 ngày không có bài mới thì đóng (khớp worker.closed_after_hours = 168)
+tau: 0.93
+# Khởi động lại sau khi nghỉ lâu: hơn `gap_hours` giờ không có bài nào của báo nào (bình thường nhiều nhất 4 giờ) thì mọi sự kiện
+# trước lần nghỉ đóng lại, dù chưa quá `window_days`; bài cào bù chỉ gom với nhau. Để trống = chỉ đóng theo tuổi.
+gap_hours: 12
+# Bản tin giá vàng, bạc, USD, xăng dầu (nhận ra bằng tiêu đề, clustering/price_series.py): mỗi loại, mỗi ngày một sự kiện, đóng khi sang
+# ngày hôm sau. F1 trên thang12_0309: 0,8814 → 0,8834 (+0,0020 [0,0005; 0,0038]). false = tắt.
+price_series: true
+# TF-IDF: tiêu đề + sapo + thân bài, pyvi, bỏ từ dừng. IDF đếm trên bài của `idf_days` ngày gần nhất tính theo giờ đăng. 7 ngày = đúng cửa
+# sổ gom nên không phải tách từ thêm bài nào; so với 10 ngày F1 lệch −0,0007, còn 1 ngày thì mất 0,0041.
+lexical_version: pyvi_stop1941_idf7        # đổi cách tách từ, từ dừng hoặc idf_days → đặt tên mới, không thì trọng số cũ và mới lẫn nhau
+idf_days: 7
+max_df: 0.85                               # từ có trong hơn 85 % số bài của cửa sổ → trọng số 0
+
+# Muốn bài đã gán không bao giờ đổi sự kiện: trỏ worker.clustering_config sang configs/clustering_pstar_sp.yaml (gom tuần tự).

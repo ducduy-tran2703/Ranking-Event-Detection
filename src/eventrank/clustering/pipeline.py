@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from eventrank.clustering.algorithms import agglo_components, single_pass
+from eventrank.clustering.pstar_agglo import AggloConfig
 from eventrank.clustering.pstar_sp import SpConfig
 from eventrank.embeddings.encode import encode, head_text
 
@@ -40,6 +41,7 @@ CONFIG = ROOT / "configs/clustering.yaml"
 SILVER = str(ROOT / "data/lake/silver/*/*.jsonl")
 OUT = ROOT / "data/events"
 _SPACE = re.compile(r"\s+")
+WORKER_ALGOS = {"pstar_agglo": AggloConfig, "pstar_sp": SpConfig}      # cần TF-IDF thân bài và sự kiện trong Postgres
 
 
 def load_config(path: str | Path = CONFIG) -> dict:
@@ -47,15 +49,15 @@ def load_config(path: str | Path = CONFIG) -> dict:
 
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    sp = cfg.get("algo") == "pstar_sp"
+    star = WORKER_ALGOS.get(cfg.get("algo"))
     missing = {"algo_version", "model", "model_version", "prep", "algo",
-               *(("lexical_version", "idf_days", "max_df") if sp else ("threshold", "window_hours"))} - set(cfg)
+               *(("lexical_version", "idf_days", "max_df") if star else ("threshold", "window_hours"))} - set(cfg)
     if missing:
         raise ValueError(f"thiếu khoá cấu hình: {sorted(missing)}")
-    if sp:
-        SpConfig.from_config(cfg)
+    if star:
+        star.from_config(cfg)
     elif cfg["algo"] not in ("agglo", "single_pass"):
-        raise ValueError(f"algo phải là agglo, single_pass hoặc pstar_sp, không phải {cfg['algo']!r}")
+        raise ValueError(f"algo phải là agglo, single_pass, pstar_agglo hoặc pstar_sp, không phải {cfg['algo']!r}")
     return cfg
 
 
@@ -87,8 +89,8 @@ def load_silver(silver_glob: str = SILVER, start: str = "", end: str = "9999") -
 
 def cluster(E: np.ndarray, times: np.ndarray, cfg: dict) -> tuple[np.ndarray, dict]:
     """Nhãn cụm cho từng bài theo cấu hình. single_pass cần ma trận N × N → chỉ dùng cho tập nhỏ."""
-    if cfg["algo"] == "pstar_sp":
-        raise ValueError("pstar_sp cần thân bài và trạng thái sự kiện trong Postgres: chỉ chạy trong worker (make worker)")
+    if cfg["algo"] in WORKER_ALGOS:
+        raise ValueError(f"{cfg['algo']} cần thân bài và sự kiện trong Postgres: chỉ chạy trong worker (make worker)")
     if cfg["algo"] == "agglo":
         return agglo_components(E, times, cfg["threshold"], cfg["window_hours"])
     return single_pass(E @ E.T, times, cfg["threshold"], cfg["window_hours"]), {}
