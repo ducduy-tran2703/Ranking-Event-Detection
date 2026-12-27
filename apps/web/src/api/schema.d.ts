@@ -408,6 +408,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * System Models Info
+         * @description Thông tin toàn bộ 7 mô hình trong hệ thống đọc từ `configs/*.yaml` và số liệu thực tế từ Postgres nếu có.
+         */
+        get: operations["system_models_info_api_models_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/reload": {
         parameters: {
             query?: never;
@@ -1083,7 +1103,7 @@ export interface paths {
         get: operations["get_profile_api_rag_profile_get"];
         /**
          * Put Profile
-         * @description Người dùng tự sửa hồ sơ (không cần xác nhận). Chuyên mục phải nằm trong danh sách cấu hình.
+         * @description Người dùng tự sửa hồ sơ (không cần xác nhận). interests/dislikes là chủ đề tự do (≤ 40 ký tự/mục).
          */
         put: operations["put_profile_api_rag_profile_put"];
         post?: never;
@@ -1227,6 +1247,23 @@ export interface paths {
         put?: never;
         /** Run Crawler */
         post: operations["run_crawler_api_admin_system_crawler_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/system/event-worker/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Event Worker */
+        post: operations["run_event_worker_api_admin_system_event_worker_run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1480,6 +1517,11 @@ export interface components {
             status: string | null;
             /** Sources */
             sources: string[];
+            /**
+             * Auto Pipeline
+             * @default false
+             */
+            auto_pipeline: boolean;
             /** Message */
             message: string;
         };
@@ -1490,6 +1532,12 @@ export interface components {
              * @description bỏ trống = theo lịch cào
              */
             sources?: ("baochinhphu" | "nhandan" | "dantri" | "qdnd" | "tuoitre" | "thanhnien" | "vietnamnet" | "vnexpress")[] | null;
+            /**
+             * Auto Pipeline
+             * @description tự cập nhật dữ liệu & chạy worker sự kiện ngay sau khi cào xong
+             * @default true
+             */
+            auto_pipeline: boolean;
         };
         /** CrawlerScheduleBody */
         CrawlerScheduleBody: {
@@ -1806,6 +1854,28 @@ export interface components {
              */
             worker_alive?: boolean | null;
             last_run?: components["schemas"]["SystemRun"] | null;
+            /**
+             * Running
+             * @default false
+             */
+            running: boolean;
+            /** Active Step */
+            active_step?: string | null;
+            /**
+             * Pending Embed
+             * @default 0
+             */
+            pending_embed: number;
+            /**
+             * Recent Runs
+             * @default []
+             */
+            recent_runs: components["schemas"]["SystemRun"][];
+            /**
+             * Steps Status
+             * @default []
+             */
+            steps_status: components["schemas"]["LiveFlowWorkerStep"][];
         };
         /** EventWorkerSettings */
         EventWorkerSettings: {
@@ -2632,6 +2702,56 @@ export interface components {
             categories: components["schemas"]["CategoryCount"][];
             date_range: components["schemas"]["DateRange"];
         };
+        /** ModelCardInfo */
+        ModelCardInfo: {
+            /** Id */
+            id: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "event_pipeline" | "rag_pipeline";
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Model Name */
+            model_name: string;
+            /** Version */
+            version: string;
+            /** Runtime */
+            runtime: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "ready" | "missing_local" | "remote" | "formula";
+            /** Config File */
+            config_file: string;
+            /** Artifact Path */
+            artifact_path?: string | null;
+            /**
+             * Params
+             * @default []
+             */
+            params: components["schemas"]["ModelParam"][];
+            /**
+             * Metrics
+             * @default []
+             */
+            metrics: components["schemas"]["ModelParam"][];
+            /** Note */
+            note?: string | null;
+        };
+        /** ModelParam */
+        ModelParam: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /** Notification */
         Notification: {
             /** Id */
@@ -2668,6 +2788,32 @@ export interface components {
             days: number;
             /** Median Words */
             median_words: number | null;
+        };
+        /** PipelineChainStatus */
+        PipelineChainStatus: {
+            /**
+             * Active
+             * @default false
+             */
+            active: boolean;
+            /**
+             * Stage
+             * @default idle
+             * @enum {string}
+             */
+            stage: "idle" | "crawling" | "refreshing" | "worker" | "reloading" | "done" | "failed";
+            /** Job Id */
+            job_id?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Error */
+            error?: string | null;
         };
         /** Quality */
         Quality: {
@@ -2875,6 +3021,8 @@ export interface components {
             answer_length: ("ngan" | "vua" | "chi_tiet") | null;
             /** Interests */
             interests: string[];
+            /** Dislikes */
+            dislikes: string[];
             /** Pending */
             pending: {
                 [key: string]: unknown;
@@ -2904,6 +3052,8 @@ export interface components {
             answer_length?: ("ngan" | "vua" | "chi_tiet") | null;
             /** Interests */
             interests?: string[] | null;
+            /** Dislikes */
+            dislikes?: string[] | null;
         };
         /** RAGQuestion */
         RAGQuestion: {
@@ -3103,6 +3253,13 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** RagSyncRunBody */
+        RagSyncRunBody: {
+            /** Sync Scope */
+            sync_scope?: ("batch" | "all_new") | null;
+            /** Max Articles */
+            max_articles?: number | null;
+        };
         /**
          * RagSyncSettings
          * @description Khối cài đặt `rag_sync` (bảng `system_settings`).
@@ -3130,6 +3287,12 @@ export interface components {
              * @default 1500
              */
             min_mem_available_mb: number;
+            /**
+             * Sync Scope
+             * @default batch
+             * @enum {string}
+             */
+            sync_scope: "batch" | "all_new";
         };
         /** RawSourceValue */
         RawSourceValue: {
@@ -3338,6 +3501,23 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** SystemModelsInfo */
+        SystemModelsInfo: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Db Connected */
+            db_connected: boolean;
+            /** Models */
+            models: components["schemas"]["ModelCardInfo"][];
+            /**
+             * Alternatives
+             * @default []
+             */
+            alternatives: components["schemas"]["ModelParam"][];
+        };
         /** SystemRun */
         SystemRun: {
             /** Run Id */
@@ -3379,6 +3559,7 @@ export interface components {
             crawler: components["schemas"]["CrawlerSettings"];
             rag_sync: components["schemas"]["RagSyncBlock"];
             event_worker: components["schemas"]["EventWorkerBlock"];
+            pipeline_chain?: components["schemas"]["PipelineChainStatus"];
         };
         /** TimelinePoint */
         TimelinePoint: {
@@ -3484,6 +3665,31 @@ export interface components {
             bin: number;
             /** N */
             n: number;
+        };
+        /** WorkerRunAccepted */
+        WorkerRunAccepted: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "accepted" | "already_running" | "queued_for_worker";
+            /** Steps */
+            steps: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "worker_loop" | "background";
+            /** Message */
+            message: string;
+        };
+        /** WorkerRunBody */
+        WorkerRunBody: {
+            /**
+             * Steps
+             * @description bỏ trống = chạy toàn bộ 4 bước + đóng sự kiện cũ
+             */
+            steps?: ("embed" | "recluster" | "name" | "trend")[] | null;
         };
     };
     responses: never;
@@ -4100,6 +4306,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_models_info_api_models_info_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemModelsInfo"];
                 };
             };
         };
@@ -5560,6 +5786,39 @@ export interface operations {
             };
         };
     };
+    run_event_worker_api_admin_system_event_worker_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WorkerRunBody"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerRunAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_rag_sync_api_admin_system_rag_sync_run_post: {
         parameters: {
             query?: never;
@@ -5567,7 +5826,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RagSyncRunBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -5576,6 +5839,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RagSyncRunAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

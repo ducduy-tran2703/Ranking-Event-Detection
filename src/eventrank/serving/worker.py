@@ -724,6 +724,32 @@ def run_cycle(conn: psycopg.Connection, cfg: WorkerConfig, *, encoder=None, gene
     return {"embedded": embedded, "assigned": assigned, "named": named, "trend_marks": marks, "closed": closed}
 
 
+def run_steps(conn: psycopg.Connection, cfg: WorkerConfig, steps: Iterable[str] | None = None, *,
+              encoder=None, generator=None, logf: Callable[[str], None] = print) -> dict[str, int]:
+    """Chạy chọn lọc các bước trong `WORKER_STEPS` đúng theo thứ tự chuẩn (`embed → recluster → name → trend`).
+
+    `steps` rỗng hoặc None → chạy toàn bộ chu trình (`run_cycle`). Khi chạy chủ động bước `trend`, truyền
+    `changed=True` để buộc tính lại mốc điểm mới nhất; khi có `recluster`, chạy kèm `close_stale`.
+    """
+    if steps is None:
+        return run_cycle(conn, cfg, encoder=encoder, generator=generator, logf=logf)
+    raw = [str(s).strip() for s in steps]
+    if not raw:
+        return run_cycle(conn, cfg, encoder=encoder, generator=generator, logf=logf)
+    unknown = [s for s in raw if s not in WORKER_STEPS]
+    if unknown:
+        raise ValueError(f"Bước worker không hợp lệ: {', '.join(unknown)}")
+    chosen = set(raw)
+    now = clock.app_now(conn)
+    embedded = embed_pending(conn, cfg, now, encoder, logf) if "embed" in chosen else 0
+    assigned = ((assign_stream if cfg.cluster["algo"] == "pstar_sp" else recluster)(conn, cfg, now, logf)
+                if "recluster" in chosen else 0)
+    named = name_events(conn, cfg, now, generator, logf) if "name" in chosen else 0
+    marks = update_trend(conn, cfg, now, changed=True, logf=logf) if "trend" in chosen else 0
+    closed = close_stale(conn, cfg, now) if "recluster" in chosen else 0
+    return {"embedded": embedded, "assigned": assigned, "named": named, "trend_marks": marks, "closed": closed}
+
+
 @dataclass
 class LoopSettings:
     enabled: bool
@@ -746,23 +772,61 @@ def current_settings(conn: psycopg.Connection, cfg: WorkerConfig, fixed_interval
     return LoopSettings(stored.value.enabled, fixed_interval if fixed_interval is not None else interval)
 
 
+def _pop_trigger(conn: Any) -> WS.WorkerTrigger | None:
+    """Đọc và xoá yêu cầu chạy ngay (`event_worker_trigger`); an toàn với đối tượng giả hoặc DB chưa áp 011."""
+    try:
+        trig = WS.load_trigger(conn)
+    except AttributeError:
+        return None
+    except psycopg.Error as e:
+        if _conn_lost(conn):
+            raise
+        log.warning("không đọc được yêu cầu chạy worker (%s); bỏ qua", e.__class__.__name__)
+        return None
+    if trig is None:
+        return None
+    try:
+        WS.clear_trigger(conn)
+    except AttributeError:
+        pass
+    except psycopg.Error as e:
+        if _conn_lost(conn):
+            raise
+        log.warning("không xoá được yêu cầu chạy worker (%s)", e.__class__.__name__)
+    return trig
+
+
 def loop_forever(conn: psycopg.Connection, cfg: WorkerConfig, *, fixed_interval: float | None = None,
                  logf: Callable[[str], None] = print, run: Callable[..., dict[str, int]] | None = None,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-                 max_rounds: int | None = None) -> None:
-    """Vòng `--loop`: mỗi vòng đọc lại cài đặt; tắt thì bỏ vòng; trong lúc chờ đọc lại mỗi 30 s nên đổi chu kỳ trên
-    web có hiệu lực mà không phải khởi động lại. `max_rounds` chỉ dùng cho test."""
+                 max_rounds: int | None = None, poll_seconds: float = SETTINGS_POLL_SECONDS,
+                 run_steps_fn: Callable[..., dict[str, int]] | None = None) -> None:
+    """Vòng `--loop`: mỗi vòng đọc lại cài đặt; tắt thì bỏ vòng; trong lúc chờ đọc lại định kỳ nên đổi chu kỳ hoặc
+    bấm chạy ngay trên web có hiệu lực mà không phải khởi động lại. `max_rounds` chỉ dùng cho test."""
     run = run or (lambda c, k: run_cycle(c, k, logf=logf))
+    run_steps_exec = run_steps_fn or (lambda c, k, steps: run_steps(c, k, steps=steps, logf=logf))
     settings = current_settings(conn, cfg, fixed_interval)
     paused_logged = False
+    pending_trigger: WS.WorkerTrigger | None = None
     rounds = 0
     while max_rounds is None or rounds < max_rounds:
         rounds += 1
         settings = current_settings(conn, cfg, fixed_interval, settings)
-        if settings.enabled:
-            paused_logged = False
+        trig = pending_trigger
+        pending_trigger = None
+        if trig is None:
+            trig = _pop_trigger(conn)
+        if trig is not None or settings.enabled:
+            if settings.enabled:
+                paused_logged = False
             try:
-                result = run(conn, cfg)
+                if trig is not None and trig.steps:
+                    logf(f"nhận lệnh chạy ngay worker ({', '.join(trig.steps)})")
+                    result = run_steps_exec(conn, cfg, trig.steps)
+                else:
+                    if trig is not None:
+                        logf("nhận lệnh chạy ngay worker (toàn bộ chu trình)")
+                    result = run(conn, cfg)
                 if any(result.values()):
                     logf(json.dumps(result, ensure_ascii=False))
             except (psycopg.Error, ValueError, RuntimeError, OSError) as e:
@@ -777,7 +841,10 @@ def loop_forever(conn: psycopg.Connection, cfg: WorkerConfig, *, fixed_interval:
             remaining = started + settings.interval - clock()
             if remaining <= 0:
                 break
-            sleep(min(SETTINGS_POLL_SECONDS, remaining))
+            sleep(min(poll_seconds, remaining))
+            if (trig := _pop_trigger(conn)) is not None:
+                pending_trigger = trig
+                break                      # nhận lệnh chạy tay trên web → chạy ngay ở vòng kế (kể cả khi đang tạm dừng)
             fresh = current_settings(conn, cfg, fixed_interval, settings)
             if fresh.enabled and not settings.enabled:
                 break                      # vừa bật lại → chạy luôn, không đợi hết chu kỳ cũ
@@ -796,6 +863,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="chạy một vòng rồi thoát (mặc định)")
     mode.add_argument("--loop", action="store_true", help="chạy lặp")
+    ap.add_argument("--steps", default=None,
+                    help="các bước cần chạy, phân tách bởi dấu phẩy (embed,recluster,name,trend; chỉ dùng với --once)")
     ap.add_argument("--interval", type=float, default=None, help="giây giữa hai vòng (mặc định trong cấu hình)")
     ap.add_argument("--config", default=str(CONFIG))
     ap.add_argument("--db-env", default="DATABASE_URL", help="TÊN biến môi trường chứa URL Postgres")
@@ -803,6 +872,14 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logf = lambda m: print(m, flush=True)
     try:
+        step_list: list[str] | None = None
+        if a.steps is not None:
+            if a.loop:
+                raise WorkerError("tuỳ chọn --steps chỉ dùng được với --once, không dùng chung với --loop")
+            step_list = [s.strip() for s in a.steps.split(",") if s.strip()]
+            unknown = [s for s in step_list if s not in WORKER_STEPS]
+            if unknown:
+                raise WorkerError(f"bước --steps không hợp lệ: {', '.join(unknown)}")
         with db.connect(env=a.db_env) as conn:
             states = db.status(conn)
             if pending := blocking_migrations(states):
@@ -817,9 +894,10 @@ def main(argv: list[str] | None = None) -> int:
                 logf(f"đánh dấu failed {n_stale} bước worker còn 'running' từ lần chạy trước (bị ngắt giữa chừng)")
             cfg = load_config(a.config)
             if not a.loop:
-                logf(json.dumps(run_cycle(conn, cfg, logf=logf), ensure_ascii=False))
+                out = run_steps(conn, cfg, steps=step_list, logf=logf) if step_list else run_cycle(conn, cfg, logf=logf)
+                logf(json.dumps(out, ensure_ascii=False))
                 return 0
-            loop_forever(conn, cfg, fixed_interval=a.interval, logf=logf)
+            loop_forever(conn, cfg, fixed_interval=a.interval, logf=logf, poll_seconds=3.0)
             return 0
     except (db.DatabaseConfigError, WorkerError, ES.HideWindowError) as e:
         print(f"LỖI: {e}", file=sys.stderr)

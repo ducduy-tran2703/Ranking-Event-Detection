@@ -15,6 +15,7 @@ WRITES = [
     ("PATCH", f"{BASE}/crawler/schedule", {"enabled": False}),
     ("POST", f"{BASE}/crawler/run", {}),
     ("POST", f"{BASE}/rag-sync/run", None),
+    ("POST", f"{BASE}/event-worker/run", {}),
 ]
 
 
@@ -47,7 +48,8 @@ def test_get_cung_chi_admin(setup, pg_conn):  # noqa: F811
 @pytest.mark.parametrize("bad", [
     {"mode": "sometimes"}, {"interval_minutes": 0}, {"interval_minutes": 45}, {"interval_minutes": "60x"},
     {"max_articles_per_run": 9}, {"max_articles_per_run": 1001}, {"max_articles_per_run": 10.5},
-    {"min_mem_available_mb": -1}, {"min_mem_available_mb": 16385}, {"mode": "off", "extra": 1}, [],
+    {"min_mem_available_mb": -1}, {"min_mem_available_mb": 16385}, {"sync_scope": "bad"},
+    {"mode": "off", "extra": 1}, [],
 ])
 def test_rag_sync_tu_choi_gia_tri_sai(setup, pg_conn, bad):  # noqa: F811
     app, _, _ = setup
@@ -100,6 +102,25 @@ def test_loi_crawler_khong_lo_url_noi_bo(setup, pg_conn, monkeypatch):  # noqa: 
     assert got.status_code == 200 and secret not in got.text
     r = send(c, "PATCH", f"{BASE}/crawler/schedule", {"enabled": True})
     assert r.status_code == 502 and secret not in r.text and "10.0.0.5" not in r.text
+
+
+@pytest.mark.parametrize("bad", [
+    {"steps": ["invalid"]}, {"steps": []}, {"steps": "embed"}, {"steps": ["embed"], "extra": 1},
+])
+def test_event_worker_run_tu_choi_buoc_sai(setup, pg_conn, bad):  # noqa: F811
+    app, _, _ = setup
+    c = _login(app, pg_conn)
+    assert send(c, "POST", f"{BASE}/event-worker/run", bad).status_code == 422
+
+
+@pytest.mark.parametrize("bad", [
+    {"sync_scope": "invalid"}, {"max_articles": 5}, {"max_articles": 1001}, {"extra": 1},
+])
+def test_rag_sync_run_tu_choi_body_sai(setup, pg_conn, bad):  # noqa: F811
+    app, _, sched = setup
+    c = _login(app, pg_conn)
+    assert send(c, "POST", f"{BASE}/rag-sync/run", bad).status_code == 422
+    assert sched.triggered == 0
 
 
 def test_crawler_tra_json_khong_phai_object_khong_lam_500(setup, pg_conn, monkeypatch):  # noqa: F811

@@ -7,9 +7,12 @@ Tách khỏi `worker.py` để API đọc/ghi được mà không phải import 
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
+import psycopg
 import yaml
 from pydantic import BaseModel, ConfigDict
 
@@ -18,6 +21,9 @@ from eventrank.common import settings_store
 ROOT = Path(__file__).resolve().parents[3]
 PIPELINE_CONFIG = ROOT / "configs/pipeline.yaml"
 SETTINGS_KEY = "event_worker"
+TRIGGER_KEY = "event_worker_trigger"
+WORKER_STEPS: tuple[str, ...] = ("embed", "recluster", "name", "trend")
+WorkerStep = Literal["embed", "recluster", "name", "trend"]
 INTERVALS = (60, 120, 300, 600, 900, 1800, 3600)
 YAML_DEFAULT_SECONDS = 300
 
@@ -26,6 +32,13 @@ class EventWorkerSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = True
     interval_seconds: Literal[60, 120, 300, 600, 900, 1800, 3600] = 300
+
+
+class WorkerTrigger(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: str | None = None
+    steps: list[WorkerStep] | None = None
+    requested_at: datetime | None = None
 
 
 def nearest_interval(seconds: float) -> int:
@@ -52,3 +65,26 @@ def load(conn, default: EventWorkerSettings | None = None) -> settings_store.Sto
 
 def save(conn, value: EventWorkerSettings, user_id: int | None = None):
     return settings_store.save(conn, SETTINGS_KEY, value, user_id)
+
+
+def load_trigger(conn) -> WorkerTrigger | None:
+    """Đọc yêu cầu chạy worker ngay lập tức từ `system_settings`; chưa có dòng/bảng hoặc rỗng → None."""
+    stored = settings_store.load(conn, TRIGGER_KEY, WorkerTrigger)
+    if not stored.from_db or stored.value.request_id is None:
+        return None
+    return stored.value
+
+
+def save_trigger(conn, steps: list[WorkerStep] | None = None, user_id: int | None = None) -> WorkerTrigger:
+    """Ghi yêu cầu chạy ngay cho tiến trình `worker --loop` đang chạy (steps=None → toàn bộ 4 bước + đóng sự kiện)."""
+    trig = WorkerTrigger(request_id=uuid4().hex[:12], steps=steps, requested_at=datetime.now(UTC))
+    settings_store.save(conn, TRIGGER_KEY, trig, user_id)
+    return trig
+
+
+def clear_trigger(conn) -> None:
+    """Xoá yêu cầu chạy ngay sau khi worker đã nhận; bỏ qua nếu bảng `system_settings` chưa tồn tại."""
+    try:
+        conn.execute("DELETE FROM system_settings WHERE key = %s", (TRIGGER_KEY,))
+    except psycopg.errors.UndefinedTable:
+        return

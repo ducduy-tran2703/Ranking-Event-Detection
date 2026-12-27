@@ -10,7 +10,6 @@ import { ddmm, fmtDec, fmtInt, fmtMB, fmtPct, fmtShort, timeAgo, vnClock } from 
 import { eventHref } from "../../lib/routes";
 import { sourceMeta, sourceName } from "../../lib/sources";
 import { useTitle } from "../../lib/useTitle";
-import { DataNav } from "./DataNav";
 
 type D = LiveOverview;
 type Mode = "ingested" | "published";
@@ -51,13 +50,12 @@ export function LiveDataPage() {
   const publicView = !me.isPending && me.data?.role !== "admin";   // máy chủ chỉ trả tên lớp lỗi cho người không phải admin
 
   return (
-    <div className="page">
-      <DataNav />
+    <div className="page" style={{ padding: 0, maxWidth: "none" }}>
       <div className="page-head rise live-head">
         <div>
-          <h1>Dữ liệu máy chủ</h1>
-          <p>Toàn bộ số trên trang đọc thẳng từ Postgres đang chạy và dịch vụ crawler: bài vừa cào, các lượt nạp, từng vòng
-            worker gom sự kiện, dung lượng lưu trữ. Khác trang Chất lượng dữ liệu (kho Silver tĩnh), trang này đổi theo từng phút.
+          <h1>Trực tiếp Postgres &amp; Crawler</h1>
+          <p>Toàn bộ số liệu đọc trực tiếp từ Postgres đang chạy và dịch vụ crawler theo từng phút: nhịp bài mới 48 giờ,
+            các lượt cào, từng vòng worker gom sự kiện và dung lượng các bảng lưu trữ.
             {publicView && <span className="muted"> Các cột lỗi chỉ ghi loại lỗi; chi tiết lỗi chỉ quản trị viên xem được.</span>}</p>
         </div>
         <div className="live-controls" role="group" aria-label="Cập nhật dữ liệu">

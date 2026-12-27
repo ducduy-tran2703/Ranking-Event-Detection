@@ -69,6 +69,17 @@ function Write-Warn([string]$Msg) { Write-Host "  [!]  $Msg" -ForegroundColor Ye
 function Write-Fail([string]$Msg) { Write-Host "  [X]  $Msg" -ForegroundColor Red }
 function Die([string]$Msg)        { Write-Fail $Msg; exit 1 }
 
+function Invoke-Native([scriptblock]$Block) {
+    # PS 5.1 voi ErrorActionPreference=Stop nem NativeCommandError khi lenh ngoai ghi stderr va dung 2>&1/*>
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Block
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 function Show-Help {
     Write-Host @"
 EventRank Windows Launcher (tuong duong make up / status / down tren WSL)
@@ -216,7 +227,7 @@ function Stop-BgService([string]$Name) {
     $procId = Get-ServicePid $Name
     if ($procId -le 0) { return }
     # taskkill /T tat toan bo cay tien trinh (cmd -> uv -> uvicorn/node), tuong duong kill -TERM -- -$pid
-    & taskkill.exe /PID $procId /T /F 2>&1 | Out-Null
+    Invoke-Native { & taskkill.exe /PID $procId /T /F 2>&1 | Out-Null }
     Remove-Item -Force (Join-Path $RunDir "$Name.pid") -ErrorAction SilentlyContinue
     Write-Ok "da tat $Name"
 }
@@ -239,7 +250,7 @@ function Test-Postgres {
     if (-not $dbUrl) { Die "Thieu DATABASE_URL trong .env" }
 
     # Dung psycopg qua uv de kiem tra ket noi (khong phu thuoc pg_isready trong PATH Windows)
-    $pingOut = & uv run --no-sync python -c "import os, psycopg; from dotenv import load_dotenv; load_dotenv('.env'); conn = psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=4); conn.close(); print('PG_OK')" 2>&1
+    $pingOut = Invoke-Native { & uv run --no-sync python -c "import os, psycopg; from dotenv import load_dotenv; load_dotenv('.env'); conn = psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=4); conn.close(); print('PG_OK')" 2>&1 }
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Khong ket noi duoc Postgres theo DATABASE_URL trong .env."
         Write-Host "      Kiem tra dich vu PostgreSQL trong Services (hoac chay Docker: docker compose --env-file .env -f infra/docker-compose.yml up -d)."
@@ -247,7 +258,7 @@ function Test-Postgres {
     }
     Write-Ok "Postgres ket noi duoc"
 
-    $migOut = & uv run --no-sync python -m eventrank.common.db status 2>&1
+    $migOut = Invoke-Native { & uv run --no-sync python -m eventrank.common.db status 2>&1 }
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Khong doc duoc trang thai migration:"
         $migOut | ForEach-Object { Write-Host "      $_" }
@@ -265,13 +276,13 @@ function Test-Postgres {
 
 function Ensure-Docker {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return $false }
-    & docker info 2>&1 | Out-Null
+    Invoke-Native { & docker info 2>&1 | Out-Null }
     if ($LASTEXITCODE -eq 0) { return $true }
     if (Test-Path $DockerDesktopExe) {
         Write-Warn "Docker chua chay, dang mo Docker Desktop (cho toi da 120s)..."
         Start-Process -FilePath $DockerDesktopExe -ErrorAction SilentlyContinue
         for ($i = 0; $i -lt 120; $i += 5) {
-            & docker info 2>&1 | Out-Null
+            Invoke-Native { & docker info 2>&1 | Out-Null }
             if ($LASTEXITCODE -eq 0) { return $true }
             Start-Sleep -Seconds 5
         }
@@ -285,12 +296,16 @@ function Start-QdrantService {
         Write-Warn "bo qua (-NoQdrant / QDRANT=0): Hoi dap se chi dung BM25"
         return
     }
+    if (Test-HttpOk "http://127.0.0.1:6333/readyz" 3) {
+        Write-Ok "Qdrant da chay san · http://localhost:6333/dashboard"
+        return
+    }
     if (-not (Ensure-Docker)) {
         Write-Warn "Khong co Docker: bo qua Qdrant. Bat Docker Desktop roi chay: docker compose -f infra/docker-compose.rag.yml up -d"
         return
     }
     $qLog = Join-Path $LogDir "qdrant.log"
-    & docker compose -f infra/docker-compose.rag.yml up -d *> $qLog
+    Invoke-Native { & docker compose -f infra/docker-compose.rag.yml up -d *> $qLog }
     if ($LASTEXITCODE -ne 0) {
         Write-Warn "docker compose loi, xem data\logs\qdrant.log"
         return
@@ -402,7 +417,7 @@ function Invoke-Down {
         Stop-BgService $Services[$i]
     }
     if ($DoStopQdrant -and (Get-Command docker -ErrorAction SilentlyContinue)) {
-        & docker compose -f infra/docker-compose.rag.yml stop 2>&1 | Out-Null
+        Invoke-Native { & docker compose -f infra/docker-compose.rag.yml stop 2>&1 | Out-Null }
         if ($LASTEXITCODE -eq 0) { Write-Ok "da dung Qdrant" }
     } else {
         Write-Ok "Qdrant va Postgres van chay (them -StopQdrant de dung ca Qdrant)"

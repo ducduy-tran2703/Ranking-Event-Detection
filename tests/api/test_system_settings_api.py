@@ -45,9 +45,11 @@ class FakeCrawler:
 class FakeScheduler:
     def __init__(self):
         self.triggered = 0
+        self.calls: list[tuple[str | None, int | None]] = []
 
-    def trigger_now(self):
+    def trigger_now(self, *, sync_scope=None, max_articles=None):
         self.triggered += 1
+        self.calls.append((sync_scope, max_articles))
         return True
 
     def wake(self):
@@ -101,11 +103,16 @@ def test_get_tra_ba_khoi_mac_dinh(setup, pg_conn):
     assert len(cr["all_sources"]) == 8 and cr["jobs"][0]["sources"][0]["inserted"] == 3
     rag = body["rag_sync"]
     assert rag["settings"] == {"mode": "after_crawl", "interval_minutes": 60, "max_articles_per_run": 200,
-                               "min_mem_available_mb": 1500}
+                               "min_mem_available_mb": 1500, "sync_scope": "batch"}
     assert rag["pending_articles"] == 0 and rag["recent_runs"] == [] and rag["running"] is False
     ev = body["event_worker"]
     assert ev["settings"] == {"enabled": True, "interval_seconds": 300} and ev["yaml_interval_seconds"] == 300
     assert ev["worker_alive"] is False and ev["last_run"] is None
+    assert ev["running"] is False and ev["active_step"] is None and ev["pending_embed"] == 0
+    assert ev["recent_runs"] == []
+    assert [s["step"] for s in ev["steps_status"]] == ["embed", "recluster", "name", "trend"]
+    chain = body["pipeline_chain"]
+    assert chain["active"] is False and chain["stage"] == "idle"
 
 
 def test_crawler_tat_get_van_200_con_ghi_thi_503_tieng_viet(setup, pg_conn):
@@ -248,3 +255,96 @@ def test_canh_bao_khi_qdrant_dang_go_publish(setup, pg_conn):
         raise OSError("refused")
     app.state.rag_qdrant_get = down
     assert c.get("/api/admin/system/settings").json()["rag_sync"]["dense_published"] is None
+
+
+def test_chay_event_worker_ngay_toan_bo_va_tung_buoc(setup, pg_conn):
+    import threading
+
+    app, _, _ = setup
+    done = threading.Event()
+    calls: list[list[str] | None] = []
+
+    def hook(steps):
+        calls.append(steps)
+        done.set()
+
+    app.state.worker_run_hook = hook
+    c = _login(app, pg_conn)
+
+    # Chạy toàn bộ (body rỗng)
+    r = send(c, "POST", "/api/admin/system/event-worker/run", {})
+    assert r.status_code == 202
+    assert r.json()["status"] == "accepted"
+    assert r.json()["steps"] == ["embed", "recluster", "name", "trend"]
+    assert r.json()["mode"] == "background"
+    assert done.wait(5)
+    assert calls[-1] is None
+    app.state.pipeline_runner.stop(timeout=2)
+
+    # Chạy từng bước: embed, trend
+    for step in ("embed", "trend"):
+        done.clear()
+        r = send(c, "POST", "/api/admin/system/event-worker/run", {"steps": [step]})
+        assert r.status_code == 202
+        assert r.json()["status"] == "accepted"
+        assert r.json()["steps"] == [step]
+        assert done.wait(5)
+        assert calls[-1] == [step]
+        app.state.pipeline_runner.stop(timeout=2)
+
+    # Từ chối bước sai / rỗng / trường thừa
+    for bad in ({"steps": ["invalid"]}, {"steps": []}, {"steps": ["embed"], "extra": 1}):
+        assert send(c, "POST", "/api/admin/system/event-worker/run", bad).status_code == 422, bad
+
+
+def test_dong_bo_rag_theo_pham_vi_va_tu_choi_body_sai(setup, pg_conn):
+    app, _, sched = setup
+    c = _login(app, pg_conn)
+
+    r_all = send(c, "POST", "/api/admin/system/rag-sync/run", {"sync_scope": "all_new"})
+    assert r_all.status_code == 202 and r_all.json()["status"] == "accepted"
+    assert "toàn bộ bài mới" in r_all.json()["message"]
+    assert sched.calls[-1] == ("all_new", None)
+
+    r_batch = send(c, "POST", "/api/admin/system/rag-sync/run", {"sync_scope": "batch", "max_articles": 50})
+    assert r_batch.status_code == 202 and r_batch.json()["status"] == "accepted"
+    assert "50" in r_batch.json()["message"]
+    assert sched.calls[-1] == ("batch", 50)
+
+    for bad in ({"sync_scope": "invalid"}, {"max_articles": 5}, {"max_articles": 1001}, {"extra": 1}):
+        assert send(c, "POST", "/api/admin/system/rag-sync/run", bad).status_code == 422, bad
+
+
+def test_cao_ngay_auto_pipeline_bat_va_tat(setup, pg_conn):
+    import threading
+
+    app, _, _ = setup
+    started = threading.Event()
+    chain_calls: list[tuple[str | None, list[str]]] = []
+
+    def chain_hook(runner, _app, *, job_id, sources, user_id, crawler_base):
+        chain_calls.append((job_id, list(sources)))
+        runner._set_chain(active=False, stage="done", message="Hoàn tất test")
+        started.set()
+
+    app.state.crawl_chain_hook = chain_hook
+    c = _login(app, pg_conn)
+
+    r_on = send(c, "POST", "/api/admin/system/crawler/run", {"auto_pipeline": True})
+    assert r_on.status_code == 202 and r_on.json()["auto_pipeline"] is True
+    assert started.wait(5)
+    assert len(chain_calls) == 1 and chain_calls[0][0] == "j2"
+    app.state.pipeline_runner.stop(timeout=2)
+
+    r_off = send(c, "POST", "/api/admin/system/crawler/run", {"auto_pipeline": False})
+    assert r_off.status_code == 202 and r_off.json()["auto_pipeline"] is False
+    assert len(chain_calls) == 1
+
+
+def test_luu_cai_dat_rag_sync_scope(setup, pg_conn):
+    app, _, _ = setup
+    c = _login(app, pg_conn)
+    r = send(c, "PUT", "/api/admin/system/settings/rag-sync", {"sync_scope": "all_new"})
+    assert r.status_code == 200 and r.json()["settings"]["sync_scope"] == "all_new"
+    assert RS.load_settings(pg_conn).value.sync_scope == "all_new"
+    assert send(c, "PUT", "/api/admin/system/settings/rag-sync", {"sync_scope": "bad"}).status_code == 422

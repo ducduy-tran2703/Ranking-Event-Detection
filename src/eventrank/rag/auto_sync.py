@@ -55,6 +55,7 @@ class RagSyncSettings(BaseModel):
     interval_minutes: Literal[15, 30, 60, 120, 240, 360, 720, 1440] = 60
     max_articles_per_run: int = Field(200, ge=10, le=1000)
     min_mem_available_mb: int = Field(1500, ge=0, le=16384)
+    sync_scope: Literal["batch", "all_new"] = "batch"
 
 
 def enabled_from_env() -> bool:
@@ -249,6 +250,7 @@ class AutoSync:
         self.last_decision: Decision | None = None
         self.consecutive_failures = 0
         self._force = False
+        self._force_opts: dict[str, Any] | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -272,30 +274,37 @@ class AutoSync:
         if self._thread is not None:
             self._thread.join(timeout=timeout)
 
-    def trigger_now(self) -> bool:
+    def trigger_now(self, *, sync_scope: Literal["batch", "all_new"] | None = None,
+                    max_articles: int | None = None) -> bool:
         """Nút "Đồng bộ ngay": luồng đang chạy → đánh thức để chạy ở vòng kế (bỏ qua chế độ/điều kiện chờ, vẫn kiểm
-        RAM và lượt đang chạy). Luồng không chạy (RAG_AUTO_SYNC=0) → chạy một lượt trong luồng riêng."""
+        RAM và lượt đang chạy). Luồng không chạy (RAG_AUTO_SYNC=0) → chạy một lượt trong luồng riêng.
+        `sync_scope` / `max_articles` cho phép ghi đè phạm vi riêng của lượt bấm tay này (`all_new` = không giới hạn lô)."""
+        opts: dict[str, Any] | None = None
+        if sync_scope is not None or max_articles is not None:
+            opts = {"sync_scope": sync_scope, "max_articles": max_articles}
         if self.running:
             with self._lock:
                 self._force = True
+                self._force_opts = opts
             self._wake.set()
             return True
-        threading.Thread(target=self._run_detached, name="rag-sync-now", daemon=True).start()
+        threading.Thread(target=self._run_detached, args=(opts,), name="rag-sync-now", daemon=True).start()
         return True
 
     def wake(self) -> None:
         """Kiểm lại ngay ở vòng kế (vd. vừa đổi cài đặt); không ép chạy như `trigger_now`."""
         self._wake.set()
 
-    def _take_force(self) -> bool:
+    def _take_force(self) -> tuple[bool, dict[str, Any] | None]:
         with self._lock:
-            force, self._force = self._force, False
-            return force
+            force, opts = self._force, self._force_opts
+            self._force, self._force_opts = False, None
+            return force, opts
 
-    def _run_detached(self) -> None:
+    def _run_detached(self, force_opts: dict[str, Any] | None = None) -> None:
         try:
             with self._connect() as conn:
-                self.last_decision = self.tick(conn, force=True)
+                self.last_decision = self.tick(conn, force=True, force_opts=force_opts)
         except Exception as exc:  # luồng phụ không được ném lỗi ra ngoài
             log.exception("đồng bộ RAG (chạy ngay) lỗi")
             self.last_decision = Decision(False, "failed", safe_error(exc))
@@ -310,11 +319,11 @@ class AutoSync:
                     self.leader = bool(conn.execute("SELECT pg_try_advisory_lock(%s)", (SCHED_LOCK,)).fetchone()[0])
                     if self.leader:
                         self._recover(conn)
-                force = self._take_force()
+                force, force_opts = self._take_force()
                 if self.leader or force:
                     # Không giữ khoá (tiến trình API thứ hai) mà có người bấm "Đồng bộ ngay" → vẫn chạy lượt đó ở đây
                     # (không nuốt yêu cầu); `_preparation_lock` vẫn chặn ghi chồng với bộ lập lịch kia.
-                    decision = self.tick(conn, force=force)
+                    decision = self.tick(conn, force=force, force_opts=force_opts)
                 else:
                     decision = Decision(False, "other_scheduler")
                 self.last_decision = decision
@@ -350,7 +359,7 @@ class AutoSync:
                 log.debug("đóng kết nối bộ lập lịch RAG lỗi", exc_info=True)
 
     # ------------------------------------------------------------ một lần kiểm
-    def tick(self, conn, *, force: bool = False) -> Decision:
+    def tick(self, conn, *, force: bool = False, force_opts: dict[str, Any] | None = None) -> Decision:
         """Đọc cài đặt, quyết định, chạy nếu cần. Lỗi của lượt sync được ghi lại và trả `reason='failed'`."""
         self.last_check_at = datetime.now(UTC)
         if not settings_store.available(conn) and not force:
@@ -373,19 +382,32 @@ class AutoSync:
         if mem is not None and mem < settings.min_mem_available_mb:
             log.warning("bỏ qua đồng bộ RAG: RAM trống %d MB < ngưỡng %d MB", mem, settings.min_mem_available_mb)
             return Decision(False, "low_memory")
-        return self._run(conn, config, settings, trigger="forced" if force else "auto", reason=decision.reason)
+        return self._run(conn, config, settings, trigger="forced" if force else "auto", reason=decision.reason,
+                         force_opts=force_opts)
 
-    def _run(self, conn, config: dict, settings: RagSyncSettings, *, trigger: str, reason: str) -> Decision:
+    def _run(self, conn, config: dict, settings: RagSyncSettings, *, trigger: str, reason: str,
+             force_opts: dict[str, Any] | None = None) -> Decision:
         if not begin_run(trigger):
             return Decision(False, "already_running")
+        override_scope = (force_opts or {}).get("sync_scope")
+        override_max = (force_opts or {}).get("max_articles")
+        if override_scope == "all_new":
+            effective_scope = "all_new"
+            effective_max: int | None = None
+        elif override_scope == "batch" or override_max is not None:
+            effective_scope = "batch"
+            effective_max = override_max or settings.max_articles_per_run
+        else:
+            effective_scope = settings.sync_scope
+            effective_max = None if settings.sync_scope == "all_new" else settings.max_articles_per_run
         result: dict | None = None
         err: str | None = "RuntimeError: lượt đồng bộ dừng bất thường"
         try:                          # end_run trong finally: SYNC_STATE không bao giờ kẹt running=True
-            run_id = self._log_start(conn, config, trigger, reason, settings)
+            run_id = self._log_start(conn, config, trigger, reason, effective_max, effective_scope)
             t0 = time.perf_counter()
             try:
                 ner = self._ner_factory(config) if self._ner_factory else None
-                result = self._sync(conn, config, ner_predictor=ner, max_articles=settings.max_articles_per_run)
+                result = self._sync(conn, config, ner_predictor=ner, max_articles=effective_max)
                 err = None
             except Exception as exc:  # noqa: BLE001 -- ghi lỗi đã làm sạch, vòng lặp đếm lỗi liên tiếp
                 err = safe_error(exc)
@@ -400,12 +422,12 @@ class AutoSync:
             end_run(result=result, error=err)
 
     @staticmethod
-    def _log_start(conn, config, trigger, reason, settings) -> int | None:
+    def _log_start(conn, config, trigger, reason, max_articles: int | None, sync_scope: str) -> int | None:
         try:
             return conn.execute(
                 "INSERT INTO worker_runs (step, app_now, versions) VALUES ('rag_sync', now(), %s) RETURNING run_id",
                 (Jsonb({"index_version": config.get("index_version"), "trigger": trigger, "reason": reason,
-                        "max_articles": settings.max_articles_per_run}),)).fetchone()[0]
+                        "max_articles": max_articles, "sync_scope": sync_scope}),)).fetchone()[0]
         except Exception:  # DB chưa áp 011 (CHECK chưa có 'rag_sync')…: vẫn chạy, chỉ không ghi lịch sử
             log.warning("không ghi được worker_runs rag_sync (chưa áp migration 011?)", exc_info=True)
             return None

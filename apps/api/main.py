@@ -22,14 +22,15 @@ from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from apps.api import accounts, live, rag_chat, schemas, system_settings
+from apps.api import accounts, live, pipeline_runner, rag_chat, schemas, system_settings
 from apps.api.event_reload import EventReloader
 from apps.api.rag import router as rag_router
 from eventrank.common.config import load_config
 from eventrank.lake.reader import Filters, SilverStore
 from eventrank.rag import auto_sync
-from eventrank.serving import article_images
+from eventrank.serving import article_images, models_info
 from eventrank.serving.db_store import DbEventStore, event_store_from_env
+from eventrank.serving.pg_article_store import PostgresArticleStore
 from eventrank.serving.store import (
     DEFAULT_MAP_DATE,
     EVENT_ID_PATTERN,
@@ -145,7 +146,30 @@ def _with_images(request: Request, fn, default):
         return default
 
 
-def create_app(store: SilverStore | None = None, events: EventStore | None = None,
+def _default_article_store(app: FastAPI) -> SilverStore | PostgresArticleStore:
+    """Ưu tiên đọc kho dữ liệu trực tiếp từ Postgres khi có DATABASE_URL (hoặc db_url);
+    đặt ARTICLES_STORE_BACKEND=silver hoặc khi thiếu/không nối được Postgres thì rơi về SilverStore."""
+    pref = (os.environ.get("ARTICLES_STORE_BACKEND") or "auto").strip().lower()
+    if pref != "silver":
+        try:
+            url = app.state.db_url
+            if not url:
+                from eventrank.common import db
+                url = db.database_url()
+            pg_store = PostgresArticleStore(db_url=url)
+            res = pg_store.reload()
+            ulog.info("kho bài báo: Postgres (%d bài, nạp %.2fs)", res["rows"], res["seconds"])
+            return pg_store
+        except Exception as exc:  # thiếu DATABASE_URL/bảng articles → fallback sang SilverStore
+            if pref == "postgres":
+                raise
+            ulog.warning("không dùng được PostgresArticleStore (%s) — rơi về SilverStore", exc.__class__.__name__)
+    s = SilverStore(load_config())
+    s.reload()
+    return s
+
+
+def create_app(store: SilverStore | PostgresArticleStore | None = None, events: EventStore | None = None,
                load_events: bool | None = None, db_url: str | None = None,
                rag_auto_sync: bool | None = None, article_images_db: bool | None = None) -> FastAPI:
     """`load_events`: tự nạp kết quả pipeline lúc khởi động (mặc định: chỉ khi không truyền `store`, tức chạy thật).
@@ -156,9 +180,7 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if app.state.store is None:                      # test truyền store sẵn thì bỏ qua
-            s = SilverStore(load_config())
-            s.reload()
-            app.state.store = s
+            app.state.store = _default_article_store(app)
         waiting = False
         if app.state.events is None and (store is None if load_events is None else load_events):
             try:
@@ -180,6 +202,9 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
         app.state.event_reloader = reloader
         start_rag_auto_sync(app)
         yield
+        runner = getattr(app.state, "pipeline_runner", None)
+        if runner is not None:
+            runner.stop()
         if reloader is not None:
             reloader.stop()
         if app.state.rag_auto_sync is not None:
@@ -201,6 +226,8 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
     app.state.rag_worker = None             # worker hỏi đáp, tạo lười (apps/api/rag_chat.py)
     app.state.rag_auto_sync_enabled = (store is None) if rag_auto_sync is None else rag_auto_sync
     app.state.rag_auto_sync = None          # bộ lập lịch đồng bộ RAG (apps/api/system_settings.py)
+    app.state.pipeline_runner_enabled = (store is None)
+    app.state.pipeline_runner = pipeline_runner.PipelineRunner()
     app.state.article_images_enabled = (store is None) if article_images_db is None else article_images_db
     app.state.images_db_down_until = 0.0     # ngắt mạch tra ảnh (_with_images)
 
@@ -360,16 +387,36 @@ def create_app(store: SilverStore | None = None, events: EventStore | None = Non
             a["thumbnail_url"] = thumbs.get(a["article_id"])
         return row
 
+    @app.get("/api/models/info", response_model=schemas.SystemModelsInfo)
+    def system_models_info(request: Request) -> dict[str, Any]:
+        """Thông tin toàn bộ 7 mô hình trong hệ thống đọc từ `configs/*.yaml` và số liệu thực tế từ Postgres nếu có."""
+        if getattr(request.app.state, "db_url", None) is not None or request.app.state.article_images_enabled:
+            try:
+                with accounts._pool(request).connection(timeout=2) as conn:
+                    return models_info.collect_models_info(conn)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("không đọc được số liệu mô hình từ Postgres (%s); dùng YAML", exc.__class__.__name__)
+        return models_info.collect_models_info(None)
+
     def _session_cookie(request: Request) -> None:
         """Khách (không có cookie phiên) bị chặn ngay, không mở kết nối Postgres."""
         if not request.cookies.get(accounts.SESSION_COOKIE):
             raise HTTPException(401, "Bạn cần đăng nhập.")
 
-    # Chỉ admin + CSRF (require_role): nạp lại chiếm khoá của SilverStore, khách gọi liên tục sẽ treo /api/stats.
+    # Chỉ admin + CSRF (require_role): nạp lại chiếm khoá của store, khách gọi liên tục sẽ treo /api/stats.
     @app.post("/api/admin/reload", response_model=schemas.ReloadResult,
               dependencies=[Depends(_session_cookie), accounts.require_role("admin")])
-    def reload(s: Store) -> dict[str, Any]:
-        return s.reload()
+    def reload(request: Request, s: Store) -> dict[str, Any]:
+        res = s.reload()
+        reloader = getattr(request.app.state, "event_reloader", None)
+        if reloader is not None:
+            try:
+                reloader.check_once()
+            except Exception:
+                log.warning("không nạp lại được sự kiện khi reload kho", exc_info=True)
+        request.app.state.live_cache = None
+        request.app.state.flow_cache = None
+        return res
 
     app.include_router(accounts.router)   # /api/auth, /api/me, /api/admin, báo sai — trước route SPA bắt-tất-cả
     app.include_router(rag_chat.router)   # /api/rag/status|conversations|messages — khung chat hỏi đáp

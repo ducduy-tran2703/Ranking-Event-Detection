@@ -1,5 +1,5 @@
-// Đường dẫn dùng chung. Trang kiểm soát dữ liệu cũ nằm trong khu quản trị: /admin/kho/…
-export const KHO = "/admin/kho";
+// Đường dẫn dùng chung. Tab Dữ liệu trong khu quản trị: /admin/du-lieu/…
+export const KHO = "/admin/du-lieu";
 export const kho = {
   overview: KHO,
   time: `${KHO}/thoi-gian`,

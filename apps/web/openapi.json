@@ -1273,6 +1273,25 @@
         }
       }
     },
+    "/api/models/info": {
+      "get": {
+        "summary": "System Models Info",
+        "description": "Thông tin toàn bộ 7 mô hình trong hệ thống đọc từ `configs/*.yaml` và số liệu thực tế từ Postgres nếu có.",
+        "operationId": "system_models_info_api_models_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemModelsInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/reload": {
       "post": {
         "summary": "Reload",
@@ -2886,6 +2905,54 @@
         }
       }
     },
+    "/api/admin/system/event-worker/run": {
+      "post": {
+        "tags": [
+          "Cài đặt hệ thống"
+        ],
+        "summary": "Run Event Worker",
+        "operationId": "run_event_worker_api_admin_system_event_worker_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkerRunBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerRunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/system/rag-sync/run": {
       "post": {
         "tags": [
@@ -2893,6 +2960,23 @@
         ],
         "summary": "Run Rag Sync",
         "operationId": "run_rag_sync_api_admin_system_rag_sync_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RagSyncRunBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "description": "Successful Response",
@@ -2900,6 +2984,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RagSyncRunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3579,6 +3673,11 @@
             "type": "array",
             "title": "Sources"
           },
+          "auto_pipeline": {
+            "type": "boolean",
+            "title": "Auto Pipeline",
+            "default": false
+          },
           "message": {
             "type": "string",
             "title": "Message"
@@ -3620,6 +3719,12 @@
             ],
             "title": "Sources",
             "description": "bỏ trống = theo lịch cào"
+          },
+          "auto_pipeline": {
+            "type": "boolean",
+            "title": "Auto Pipeline",
+            "description": "tự cập nhật dữ liệu & chạy worker sự kiện ngay sau khi cào xong",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -4622,6 +4727,43 @@
                 "type": "null"
               }
             ]
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "default": false
+          },
+          "active_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Step"
+          },
+          "pending_embed": {
+            "type": "integer",
+            "title": "Pending Embed",
+            "default": 0
+          },
+          "recent_runs": {
+            "items": {
+              "$ref": "#/components/schemas/SystemRun"
+            },
+            "type": "array",
+            "title": "Recent Runs",
+            "default": []
+          },
+          "steps_status": {
+            "items": {
+              "$ref": "#/components/schemas/LiveFlowWorkerStep"
+            },
+            "type": "array",
+            "title": "Steps Status",
+            "default": []
           }
         },
         "type": "object",
@@ -7041,6 +7183,131 @@
         ],
         "title": "Meta"
       },
+      "ModelCardInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "event_pipeline",
+              "rag_pipeline"
+            ],
+            "title": "Group"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "model_name": {
+            "type": "string",
+            "title": "Model Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "runtime": {
+            "type": "string",
+            "title": "Runtime"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "ready",
+              "missing_local",
+              "remote",
+              "formula"
+            ],
+            "title": "Status"
+          },
+          "config_file": {
+            "type": "string",
+            "title": "Config File"
+          },
+          "artifact_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Path"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/ModelParam"
+            },
+            "type": "array",
+            "title": "Params",
+            "default": []
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/ModelParam"
+            },
+            "type": "array",
+            "title": "Metrics",
+            "default": []
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "group",
+          "name",
+          "role",
+          "model_name",
+          "version",
+          "runtime",
+          "status",
+          "config_file"
+        ],
+        "title": "ModelCardInfo"
+      },
+      "ModelParam": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "value"
+        ],
+        "title": "ModelParam"
+      },
       "Notification": {
         "properties": {
           "id": {
@@ -7146,6 +7413,100 @@
           "median_words"
         ],
         "title": "OverviewTotal"
+      },
+      "PipelineChainStatus": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": false
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "crawling",
+              "refreshing",
+              "worker",
+              "reloading",
+              "done",
+              "failed"
+            ],
+            "title": "Stage",
+            "default": "idle"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "title": "PipelineChainStatus"
       },
       "Quality": {
         "properties": {
@@ -8731,6 +9092,41 @@
         ],
         "title": "RagSyncRunAccepted"
       },
+      "RagSyncRunBody": {
+        "properties": {
+          "sync_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "batch",
+                  "all_new"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Scope"
+          },
+          "max_articles": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 10.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Articles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RagSyncRunBody"
+      },
       "RagSyncSettings": {
         "properties": {
           "mode": {
@@ -8771,6 +9167,15 @@
             "minimum": 0.0,
             "title": "Min Mem Available Mb",
             "default": 1500
+          },
+          "sync_scope": {
+            "type": "string",
+            "enum": [
+              "batch",
+              "all_new"
+            ],
+            "title": "Sync Scope",
+            "default": "batch"
           }
         },
         "additionalProperties": false,
@@ -9387,6 +9792,41 @@
         ],
         "title": "SubscriptionBody"
       },
+      "SystemModelsInfo": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "db_connected": {
+            "type": "boolean",
+            "title": "Db Connected"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelCardInfo"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/ModelParam"
+            },
+            "type": "array",
+            "title": "Alternatives",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "db_connected",
+          "models"
+        ],
+        "title": "SystemModelsInfo"
+      },
       "SystemRun": {
         "properties": {
           "run_id": {
@@ -9503,6 +9943,9 @@
           },
           "event_worker": {
             "$ref": "#/components/schemas/EventWorkerBlock"
+          },
+          "pipeline_chain": {
+            "$ref": "#/components/schemas/PipelineChainStatus"
           }
         },
         "type": "object",
@@ -9822,6 +10265,75 @@
           "n"
         ],
         "title": "WordsBin"
+      },
+      "WorkerRunAccepted": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "already_running",
+              "queued_for_worker"
+            ],
+            "title": "Status"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "worker_loop",
+              "background"
+            ],
+            "title": "Mode"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "steps",
+          "mode",
+          "message"
+        ],
+        "title": "WorkerRunAccepted"
+      },
+      "WorkerRunBody": {
+        "properties": {
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "embed",
+                    "recluster",
+                    "name",
+                    "trend"
+                  ]
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps",
+            "description": "bỏ trống = chạy toàn bộ 4 bước + đóng sự kiện cũ"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkerRunBody"
       }
     }
   }

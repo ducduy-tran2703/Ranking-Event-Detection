@@ -30,6 +30,9 @@ export type MapEvent = Schemas["MapEvent"];
 export type SourceOverview = Schemas["SourceOverview"];
 export type LiveOverview = Schemas["LiveOverview"];
 export type LiveFlow = Schemas["LiveFlow"];
+export type SystemModelsInfo = Schemas["SystemModelsInfo"];
+export type ModelCardInfo = Schemas["ModelCardInfo"];
+export type ModelParam = Schemas["ModelParam"];
 
 type QueryOf<P extends keyof paths> = paths[P] extends { get: { parameters: { query?: infer Q } } }
   ? NonNullable<Q>

@@ -158,7 +158,7 @@ class SilverStore:
     def _list_files_uncached(self) -> list[dict[str, Any]]:
         if self.cfg.backend == "local":
             root = Path(self.cfg.local_root)
-            return [{"key": str(p.relative_to(root)), "size_bytes": p.stat().st_size,
+            return [{"key": p.relative_to(root).as_posix(), "size_bytes": p.stat().st_size,
                      "last_modified": datetime.fromtimestamp(p.stat().st_mtime, UTC)}
                     for p in sorted(root.glob(self.cfg.silver_glob))]
         import boto3
@@ -268,7 +268,7 @@ class SilverStore:
                 SELECT source_raw,
                        source,
                        -- tên thư mục trên kho, lấy từ đường dẫn file: silver/<thư mục>/<tên file>
-                       NULLIF(regexp_extract(source_file, 'silver/([^/]+)/', 1), '') AS folder,
+                       NULLIF(regexp_extract(replace(source_file, '\\', '/'), 'silver/([^/]+)/', 1), '') AS folder,
                        count(*) AS n
                 FROM articles GROUP BY 1, 2, 3 ORDER BY 4 DESC"""),
             "words_histogram": self._q("""

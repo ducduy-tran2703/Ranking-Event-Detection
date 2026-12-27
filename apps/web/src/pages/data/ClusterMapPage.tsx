@@ -7,7 +7,6 @@ import { Loading } from "../../components/Status";
 import { ddmm, ddmmyyyy, fmtInt } from "../../lib/format";
 import { eventHref } from "../../lib/routes";
 import { useTitle } from "../../lib/useTitle";
-import { DataNav } from "./DataNav";
 
 const COLORS = ["#22397A", "#B4552B", "#2F7A4B", "#6B4A92", "#2F7F8C", "#A53A5C", "#9A7A12", "#8C2A22"];
 const delay = (s: number): CSSProperties => ({ animationDelay: `${s}s` });
@@ -31,8 +30,7 @@ export function ClusterMapPage() {
   const data = map.data;
 
   return (
-    <div className="page">
-      <DataNav />
+    <div className="page" style={{ padding: 0, maxWidth: "none" }}>
       <div className="page-head rise">
         <div className="row-between" style={{ alignItems: "flex-end" }}>
           <h1>Bản đồ bài báo{data && !hidden ? <> ngày {ddmmyyyy(data.date)}</> : ""}</h1>

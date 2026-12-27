@@ -102,6 +102,14 @@ export const useLiveFlow = (intervalMs: number | false) => {
 export const useFiles = () =>
   useQuery({ queryKey: ["files"], queryFn: () => unwrap(api.GET("/api/files")) });
 
+/** Thông tin 7 mô hình trong hệ thống (đọc từ configs/*.yaml + số liệu thực tế Postgres). */
+export const useModelsInfo = () =>
+  useQuery({
+    queryKey: ["models-info"],
+    queryFn: () => unwrap(api.GET("/api/models/info")),
+    staleTime: 60_000,
+  });
+
 // ---------------------------------------------------------------- bài báo
 export const useArticles = (query: ArticleQuery) =>
   useQuery({

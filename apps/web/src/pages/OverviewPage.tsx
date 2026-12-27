@@ -40,10 +40,23 @@ export function OverviewPage() {
   for (const r of allDays.data ?? []) perDay.set(r.source, [...(perDay.get(r.source) ?? []), r.n]);
 
   const { data, sources } = pivot(chart.data ?? [], "bucket");
+  const isPg = meta.data?.dataset?.startsWith("postgres:") ?? false;
 
   return (
     <>
-      <h1>Tổng quan</h1>
+      <div className="row-between" style={{ alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h1>{isPg ? "Tổng quan dữ liệu Postgres" : "Tổng quan kho dữ liệu"}</h1>
+          <p className="muted hint" style={{ marginTop: 4 }}>
+            {isPg
+              ? "Thống kê tổng hợp trên toàn bộ bài báo trong bảng articles của PostgreSQL."
+              : "Thống kê tổng hợp trên toàn bộ bài báo đã nạp vào bộ nhớ."}
+          </p>
+        </div>
+        <Link to={`${kho.overview}/may-chu`} className="btn-ghost sm">
+          Xem trực tiếp Postgres &amp; Crawler →
+        </Link>
+      </div>
       <div className="kpis">
         <Kpi label="Tổng số bài" value={fmtInt(t.articles)} />
         <Kpi label="Số nguồn" value={fmtInt(t.sources)} />

@@ -1,13 +1,14 @@
 import { Link } from "react-router";
 import type { IssueCounts, RawSourceValue } from "../api/client";
-import { useQuality } from "../api/queries";
-import { Card } from "../components/Card";
+import { useMeta, useOverview, useQuality } from "../api/queries";
+import { Card, Kpi } from "../components/Card";
 import { GroupedBars } from "../components/charts";
 import { SourceBadge } from "../components/SourceBadge";
 import { ErrorBox, Loading } from "../components/Status";
-import { fmtInt } from "../lib/format";
+import { fmtInt, fmtPct } from "../lib/format";
 import { pivot } from "../lib/pivot";
 import { kho } from "../lib/routes";
+import { sourceName } from "../lib/sources";
 
 const ISSUES: { key: keyof Omit<IssueCounts, "source" | "articles">; label: string; rule: string }[] = [
   { key: "missing_author", label: "Thiếu tác giả", rule: "author rỗng hoặc null" },
@@ -44,9 +45,19 @@ function viPhamQuyUoc(r: RawSourceValue): { nhan: string; nang: boolean; giaiThi
 }
 
 export function QualityPage() {
+  const meta = useMeta();
+  const overview = useOverview();
   const q = useQuality();
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
+
+  const isPg = meta.data?.dataset?.startsWith("postgres:") ?? false;
+  const issues = q.data.issues_per_source;
+  const totalArticles = overview.data?.total.articles ?? issues.reduce((a, r) => a + r.articles, 0);
+  const missingAuthor = issues.reduce((a, r) => a + r.missing_author, 0);
+  const emptyContent = issues.reduce((a, r) => a + r.empty_content, 0);
+  const shortContent = issues.reduce((a, r) => a + r.short_content, 0);
+  const worstAuthor = [...issues].sort((a, b) => b.missing_author - a.missing_author)[0];
 
   const words = pivot(q.data.words_histogram, "bin");
   const wordsData = words.data.map((r) => ({ ...r, bin: Number(r.bin) >= 2000 ? "≥2000" : `${r.bin}–${Number(r.bin) + 99}` }));
@@ -56,7 +67,40 @@ export function QualityPage() {
 
   return (
     <>
-      <h1>Chất lượng dữ liệu</h1>
+      <div>
+        <h1>Chất lượng dữ liệu</h1>
+        <p className="muted hint" style={{ marginTop: 4 }}>
+          Mỗi bài báo được kiểm theo hợp đồng dữ liệu trước khi vào hệ thống. Bài thiếu thông tin phụ được gắn cờ để theo dõi theo từng nguồn.
+        </p>
+      </div>
+
+      <div className="kpis" data-testid="quality-kpis">
+        <Kpi
+          label={isPg ? "Tổng bài trong Postgres" : "Tổng bài trong kho"}
+          value={fmtInt(totalArticles)}
+          note={
+            overview.data
+              ? `${overview.data.total.sources} báo · ${fmtInt(overview.data.total.days)} ngày có bài`
+              : `${issues.length} nguồn báo`
+          }
+        />
+        <Kpi
+          label="Tỉ lệ thiếu tác giả"
+          value={fmtPct(missingAuthor, totalArticles)}
+          note={`${fmtInt(missingAuthor)} bài${worstAuthor?.missing_author ? ` · nhiều nhất: ${sourceName(worstAuthor.source)}` : ""}`}
+        />
+        <Kpi
+          label="Thân bài rỗng / quá ngắn"
+          value={fmtPct(emptyContent + shortContent, totalArticles)}
+          note={`${fmtInt(emptyContent)} rỗng · ${fmtInt(shortContent)} dưới ${q.data.short_content_words} từ`}
+        />
+        <Kpi
+          label="Trung vị số từ / bài"
+          value={overview.data ? fmtInt(overview.data.total.median_words) : "—"}
+          note={overview.data ? `${fmtInt(overview.data.total.categories)} tên chuyên mục` : undefined}
+        />
+      </div>
+
       <Card title="Lỗi theo nguồn" hint="Bấm một con số để xem đúng những bài bị lỗi đó. Di chuột lên tên cột để xem định nghĩa.">
         <div className="table-wrap">
           <table>

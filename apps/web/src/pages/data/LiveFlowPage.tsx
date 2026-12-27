@@ -6,7 +6,6 @@ import { ErrorBox, Loading } from "../../components/Status";
 import { fmtDec, fmtInt, fmtPct, timeAgo, vnClock } from "../../lib/format";
 import { sourceMeta } from "../../lib/sources";
 import { useTitle } from "../../lib/useTitle";
-import { DataNav } from "./DataNav";
 
 type FlowStatus = LiveFlow["overall"];
 type StepKey = "crawler" | "postgres" | "worker" | "rag_sync" | "qdrant" | "api" | "web" | "chat";
@@ -123,7 +122,7 @@ function stepStatuses(d: LiveFlow): Record<StepKey, FlowStatus> {
   };
 }
 
-/** Trang theo dõi luồng dữ liệu trực tiếp (/admin/du-lieu/luong-he-thong) — bố cục Master-Detail + biểu đồ trực tiếp. */
+/** Trang theo dõi luồng dữ liệu trực tiếp (/admin/he-thong) — bố cục Master-Detail + tài nguyên máy chủ + biểu đồ trực tiếp. */
 export function LiveFlowPage() {
   useTitle("Luồng hệ thống");
   const [intervalMs, setIntervalMs] = useState<number | false>(2_000);
@@ -143,7 +142,6 @@ export function LiveFlowPage() {
 
   return (
     <div className="page">
-      <DataNav />
       <div className="page-head rise live-head">
         <div>
           <h1>Luồng hệ thống trực tiếp</h1>
@@ -243,9 +241,82 @@ function MasterDetail({
         </div>
       </section>
 
-      {/* ── Phần 2: Detail — Chỉ hiển thị biểu đồ & chi tiết của bước đang chọn ── */}
+      {/* ── Phần 2: Tài nguyên máy chủ (hiển thị ngay cho quản trị viên) ── */}
+      {d.host && <HostResourcesCard host={d.host} />}
+
+      {/* ── Phần 3: Detail — Chỉ hiển thị biểu đồ & chi tiết của bước đang chọn ── */}
       <StepDetailPanel d={d} statuses={statuses} nowMs={nowMs} selected={selected} />
     </>
+  );
+}
+
+function HostResourcesCard({ host: h }: { host: NonNullable<LiveFlow["host"]> }) {
+  const ramUsedMb = Math.max(0, h.ram_total_mb - h.ram_free_mb);
+  const ramPct = h.ram_total_mb > 0 ? Math.min(100, Math.round((ramUsedMb / h.ram_total_mb) * 100)) : 0;
+  const swapPct = Math.min(100, Math.round((h.swap_used_mb / Math.max(1024, h.ram_total_mb)) * 100));
+  const loadPct = Math.min(100, Math.round((h.load_1m / 8) * 100));
+  const health: FlowStatus = ramPct > 88 || h.load_1m > 6 ? "bad" : ramPct > 72 || h.swap_used_mb > 1024 || h.load_1m > 3 ? "warn" : "ok";
+
+  return (
+    <section aria-labelledby="h-host-res" className="card pad-sm rise">
+      <div className="card-head">
+        <div>
+          <h2 id="h-host-res" style={{ fontSize: 17 }}>Tài nguyên máy chủ</h2>
+          <p className="hint tnum">
+            RAM trống <b>{fmtInt(h.ram_free_mb)} MB</b> / {fmtInt(h.ram_total_mb)} MB · Swap đang dùng{" "}
+            <b>{fmtInt(h.swap_used_mb)} MB</b> · Load trung bình 1 phút <b>{fmtDec(h.load_1m, 2)}</b>.
+          </p>
+        </div>
+        <StatusTag status={health} />
+      </div>
+
+      <dl className="flow-kpis" style={{ marginTop: 0, marginBottom: 12 }}>
+        <div>
+          <dt>RAM trống / tổng</dt>
+          <dd className="tnum">{fmtInt(h.ram_free_mb)} / {fmtInt(h.ram_total_mb)} MB</dd>
+        </div>
+        <div>
+          <dt>RAM đang dùng</dt>
+          <dd className="tnum">{fmtInt(ramUsedMb)} MB ({ramPct}%)</dd>
+        </div>
+        <div>
+          <dt>Swap đang dùng</dt>
+          <dd className="tnum">{fmtInt(h.swap_used_mb)} MB</dd>
+        </div>
+        <div>
+          <dt>Load CPU (1 phút)</dt>
+          <dd className="tnum">{fmtDec(h.load_1m, 2)}</dd>
+        </div>
+      </dl>
+
+      <div className="flow-chart-box">
+        <ul className="flow-bar-chart" aria-label="Biểu đồ tài nguyên máy chủ">
+          <li>
+            <span className="flow-chart-lbl">RAM đang dùng</span>
+            <span className="flow-bar">
+              <span className={`flow-fill ${ramPct > 88 ? "bad" : ramPct > 72 ? "warn" : "ok"}`} style={{ width: `${ramPct}%` }} />
+            </span>
+            <span className="flow-chart-val tnum">
+              {fmtInt(ramUsedMb)} / {fmtInt(h.ram_total_mb)} MB ({ramPct}% · trống {fmtInt(h.ram_free_mb)} MB)
+            </span>
+          </li>
+          <li>
+            <span className="flow-chart-lbl">Swap đang dùng</span>
+            <span className="flow-bar">
+              <span className={`flow-fill ${h.swap_used_mb > 1024 ? "warn" : "running"}`} style={{ width: `${h.swap_used_mb > 0 ? Math.max(2, swapPct) : 0}%` }} />
+            </span>
+            <span className="flow-chart-val tnum">{fmtInt(h.swap_used_mb)} MB</span>
+          </li>
+          <li>
+            <span className="flow-chart-lbl">Tải CPU (1 phút)</span>
+            <span className="flow-bar">
+              <span className={`flow-fill ${h.load_1m > 6 ? "bad" : h.load_1m > 3 ? "warn" : "ok"}`} style={{ width: `${Math.max(2, loadPct)}%` }} />
+            </span>
+            <span className="flow-chart-val tnum">{fmtDec(h.load_1m, 2)}</span>
+          </li>
+        </ul>
+      </div>
+    </section>
   );
 }
 
@@ -831,13 +902,9 @@ function RagDetail({
   );
 }
 
-// ------------------------------------------------------------------ 2e. API & Web (+ tài nguyên máy chủ cho admin)
+// ------------------------------------------------------------------ 2e. API & Web
 function ApiWebDetail({ d, mode }: { d: LiveFlow; mode: "api" | "web" }) {
-  const a = d.api, p = d.postgres, h = d.host;
-  const ramUsedMb = h ? Math.max(0, h.ram_total_mb - h.ram_free_mb) : 0;
-  const ramPct = h && h.ram_total_mb > 0 ? Math.min(100, Math.round((ramUsedMb / h.ram_total_mb) * 100)) : 0;
-  const swapPct = h ? Math.min(100, Math.round((h.swap_used_mb / Math.max(1024, h.ram_total_mb)) * 100)) : 0;
-  const loadPct = h ? Math.min(100, Math.round((h.load_1m / 8) * 100)) : 0;
+  const a = d.api, p = d.postgres;
 
   return (
     <>
@@ -861,35 +928,6 @@ function ApiWebDetail({ d, mode }: { d: LiveFlow; mode: "api" | "web" }) {
         <div><dt>Tự nạp lại nền</dt><dd className="tnum">{a.reload_seconds != null ? `${fmtDec(a.reload_seconds, 0)} giây/lần` : "Tắt"}</dd></div>
         <div><dt>Sự kiện đang mở</dt><dd className="tnum">{fmtInt(p.events_open)}</dd></div>
       </dl>
-
-      {h && (
-        <div className="flow-chart-box" style={{ marginTop: 14 }}>
-          <h3 className="flow-subhead" style={{ marginBottom: 10 }}>Tài nguyên máy chủ (quản trị viên)</h3>
-          <ul className="flow-bar-chart" aria-label="Biểu đồ tài nguyên máy chủ">
-            <li>
-              <span className="flow-chart-lbl">RAM đang dùng</span>
-              <span className="flow-bar">
-                <span className={`flow-fill ${ramPct > 88 ? "bad" : ramPct > 72 ? "warn" : "ok"}`} style={{ width: `${ramPct}%` }} />
-              </span>
-              <span className="flow-chart-val tnum">{fmtInt(ramUsedMb)} / {fmtInt(h.ram_total_mb)} MB ({ramPct}% · trống {fmtInt(h.ram_free_mb)} MB)</span>
-            </li>
-            <li>
-              <span className="flow-chart-lbl">Swap đang dùng</span>
-              <span className="flow-bar">
-                <span className={`flow-fill ${h.swap_used_mb > 1024 ? "warn" : "running"}`} style={{ width: `${h.swap_used_mb > 0 ? Math.max(2, swapPct) : 0}%` }} />
-              </span>
-              <span className="flow-chart-val tnum">{fmtInt(h.swap_used_mb)} MB</span>
-            </li>
-            <li>
-              <span className="flow-chart-lbl">Tải CPU (1 phút)</span>
-              <span className="flow-bar">
-                <span className={`flow-fill ${h.load_1m > 6 ? "bad" : h.load_1m > 3 ? "warn" : "ok"}`} style={{ width: `${Math.max(2, loadPct)}%` }} />
-              </span>
-              <span className="flow-chart-val tnum">{fmtDec(h.load_1m, 2)}</span>
-            </li>
-          </ul>
-        </div>
-      )}
     </>
   );
 }

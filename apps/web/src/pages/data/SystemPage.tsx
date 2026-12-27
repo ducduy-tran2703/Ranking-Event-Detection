@@ -4,7 +4,6 @@ import {
   type Component, type ModelState, type Zone,
 } from "../../content/system";
 import { useTitle } from "../../lib/useTitle";
-import { DataNav } from "./DataNav";
 
 const delay = (s: number): CSSProperties => ({ animationDelay: `${s}s` });
 
@@ -39,7 +38,6 @@ export function SystemPage() {
 
   return (
     <div className="page">
-      <DataNav />
       <div className="page-head rise">
         <h1>Kiến trúc hệ thống EventRank</h1>
         <p>

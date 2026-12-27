@@ -1,11 +1,10 @@
 import { IconCheck, IconFlag } from "../../components/Icons";
 import type { CSSProperties } from "react";
-import { useOverview, useQuality, useRunInfo, useTimeline } from "../../api/queries";
+import { useMeta, useOverview, useQuality, useRunInfo, useTimeline } from "../../api/queries";
 import { ErrorBox, Loading } from "../../components/Status";
 import { ddmm, ddmmyyyy, fmtInt, fmtPct } from "../../lib/format";
 import { sourceName } from "../../lib/sources";
 import { useTitle } from "../../lib/useTitle";
-import { DataNav } from "./DataNav";
 
 // Giai đoạn gom cụm khi chưa có run sự kiện (configs/pipeline.yaml → trending.start/end của run v2).
 const FALLBACK_PERIOD = { from: "2026-08-01", to: "2026-09-19" };
@@ -21,19 +20,20 @@ function usePeriod() {
   return { from, to, fromRun: true, pending: false };
 }
 
-/** Chất lượng dữ liệu (thiết kế DataQuality): số liệu từ API Silver (/api/stats/overview, /quality, /timeline). */
+/** Chất lượng dữ liệu: số liệu từ /api/stats/overview, /quality, /timeline (nguồn Postgres hoặc kho tệp). */
 export function DataQualityPage() {
   useTitle("Chất lượng dữ liệu");
+  const meta = useMeta();
   const overview = useOverview();
   const quality = useQuality();
   const period = usePeriod();
   const timeline = useTimeline({ date_from: period.from, date_to: period.to }, "day");
   const pending = overview.isPending || quality.isPending;
   const error = overview.error ?? quality.error;
+  const isPg = meta.data?.dataset?.startsWith("postgres:") ?? false;
 
   return (
-    <div className="page">
-      <DataNav />
+    <div className="page" style={{ padding: 0, maxWidth: "none" }}>
       <div className="page-head rise">
         <h1>Chất lượng dữ liệu</h1>
         <p>Mỗi bài được kiểm theo hợp đồng dữ liệu trước khi vào hệ thống. Bài thiếu thông tin bắt buộc bị loại; bài thiếu
@@ -42,7 +42,7 @@ export function DataQualityPage() {
       {pending && <Loading lines={5} h={40} />}
       {error && <ErrorBox error={error} onRetry={() => { overview.refetch(); quality.refetch(); }} />}
       {overview.data && quality.data && (
-        <Body period={period} overview={overview.data} quality={quality.data} timeline={timeline} />
+        <Body isPg={isPg} period={period} overview={overview.data} quality={quality.data} timeline={timeline} />
       )}
     </div>
   );
@@ -51,8 +51,8 @@ export function DataQualityPage() {
 type Overview = NonNullable<ReturnType<typeof useOverview>["data"]>;
 type Quality = NonNullable<ReturnType<typeof useQuality>["data"]>;
 
-function Body({ period, overview, quality, timeline }: {
-  period: ReturnType<typeof usePeriod>; overview: Overview; quality: Quality; timeline: ReturnType<typeof useTimeline>;
+function Body({ isPg, period, overview, quality, timeline }: {
+  isPg: boolean; period: ReturnType<typeof usePeriod>; overview: Overview; quality: Quality; timeline: ReturnType<typeof useTimeline>;
 }) {
   const total = overview.total;
   const issues = quality.issues_per_source;
@@ -72,7 +72,7 @@ function Body({ period, overview, quality, timeline }: {
     <>
       <div className="grid-auto" data-testid="quality-stats">
         <div className="stat-card rise" style={delay(.05)}>
-          <div className="label">Bài trong kho Silver</div>
+          <div className="label">{isPg ? "Bài trong kho Postgres" : "Bài trong kho dữ liệu"}</div>
           <div className="value accent">{fmtInt(total.articles)}</div>
           <div className="note">{total.sources} báo · {total.categories} tên chuyên mục</div>
         </div>

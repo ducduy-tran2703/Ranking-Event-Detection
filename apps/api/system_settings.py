@@ -21,17 +21,28 @@ from typing import Any
 
 import psycopg
 import yaml
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from apps.api import schemas
-from apps.api.accounts import Admin, Conn
+from apps.api import pipeline_runner, schemas
+from apps.api.accounts import SESSION_COOKIE, Admin, Conn
 from eventrank.common import db, settings_store
 from eventrank.rag import auto_sync as RS
 from eventrank.serving import live_stats
 from eventrank.serving import worker_settings as WS
 
+
+def _require_session_cookie(request: Request) -> None:
+    """Khách (không có cookie phiên) bị chặn 401 ngay, không mở kết nối Postgres."""
+    if not request.cookies.get(SESSION_COOKIE):
+        raise HTTPException(401, "Bạn cần đăng nhập.")
+
+
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/admin/system", tags=["Cài đặt hệ thống"])
+router = APIRouter(
+    prefix="/api/admin/system",
+    tags=["Cài đặt hệ thống"],
+    dependencies=[Depends(_require_session_cookie)],
+)
 
 CRAWLER_DOWN = ("Không kết nối được dịch vụ cào báo (cổng 8002). Bật bằng `make crawler` rồi thử lại; "
                 "lịch cào lưu trong dịch vụ đó nên không đổi được khi nó đang tắt.")
@@ -203,23 +214,69 @@ def _rag_block(request: Request, conn) -> dict[str, Any]:
             "scheduler": sched.status() if sched is not None else {"scheduler_running": False, "leader": False}}
 
 
-def _worker_block(conn) -> dict[str, Any]:
+def _worker_block(request: Request, conn) -> dict[str, Any]:
     yaml_seconds = WS.yaml_interval()
     stored = WS.load(conn, WS.default_settings(yaml_seconds))
-    row = conn.execute(
+    recent_rows = conn.execute(
         "SELECT run_id, step, status, started_at, finished_at, stats, left(error, 300), "
-        "extract(epoch FROM finished_at - started_at)::float8 FROM worker_runs WHERE step = ANY(%s) "
-        "ORDER BY started_at DESC, run_id DESC LIMIT 1", (list(EVENT_STEPS),)).fetchone()
-    last = None if row is None else {
-        "run_id": row[0], "step": row[1], "status": row[2], "started_at": row[3], "finished_at": row[4],
-        "stats": row[5] or {}, "error": row[6], "seconds": row[7]}
-    alive = conn.execute(
+        "extract(epoch FROM coalesce(finished_at, now()) - started_at)::float8 FROM worker_runs "
+        "WHERE step = ANY(%s) ORDER BY started_at DESC, run_id DESC LIMIT 10",
+        (list(EVENT_STEPS),),
+    ).fetchall()
+    recent_runs = [
+        {
+            "run_id": r[0], "step": r[1], "status": r[2], "started_at": r[3], "finished_at": r[4],
+            "stats": r[5] or {}, "error": r[6], "seconds": r[7],
+        }
+        for r in recent_rows
+    ]
+    last = recent_runs[0] if recent_runs else None
+    alive = bool(conn.execute(
         "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database "
         "WHERE l.locktype = 'advisory' AND d.datname = current_database() AND l.granted "
         "AND l.classid = %s AND l.objid = %s AND l.objsubid = 1)",
-        (WORKER_LOCK >> 32, WORKER_LOCK & 0xFFFFFFFF)).fetchone()[0]
-    return {"settings": stored.value, "updated_at": stored.updated_at, "updated_by": _user_name(conn, stored.updated_by),
-            "yaml_interval_seconds": yaml_seconds, "worker_alive": bool(alive), "last_run": last}
+        (WORKER_LOCK >> 32, WORKER_LOCK & 0xFFFFFFFF),
+    ).fetchone()[0])
+
+    # Đếm bài chờ embed (7 ngày) và trạng thái 4 bước mới nhất
+    pending_embed = 0
+    steps_status: list[dict[str, Any]] = []
+    try:
+        mv = live_stats._active_embed_model_version() or ""
+        pending_embed = int(conn.execute(
+            "SELECT count(*) FROM articles a LEFT JOIN article_embeddings e "
+            "ON e.article_id = a.article_id AND e.model_version = %s AND e.content_hash = a.content_hash "
+            "WHERE e.article_id IS NULL AND a.published_at >= now() - interval '7 days'",
+            (mv,),
+        ).fetchone()[0])
+    except psycopg.Error:
+        pending_embed = 0
+    try:
+        step_rows = live_stats._rows(conn, live_stats._FLOW_STEPS_SQL, (list(EVENT_STEPS),))
+        steps_status = live_stats._build_worker_steps(step_rows, alive)
+    except psycopg.Error:
+        steps_status = []
+
+    runner = pipeline_runner.get_runner(request.app)
+    bg_state = runner.worker_state()
+    active_step = next((s["step"] for s in steps_status if s.get("running")), None)
+    if active_step is None and bg_state["running"] and bg_state["active_steps"]:
+        active_step = bg_state["active_steps"][0]
+    running = bool(bg_state["running"] or any(s.get("running") for s in steps_status))
+
+    return {
+        "settings": stored.value,
+        "updated_at": stored.updated_at,
+        "updated_by": _user_name(conn, stored.updated_by),
+        "yaml_interval_seconds": yaml_seconds,
+        "worker_alive": alive,
+        "last_run": last,
+        "running": running,
+        "active_step": active_step,
+        "pending_embed": pending_embed,
+        "recent_runs": recent_runs,
+        "steps_status": steps_status,
+    }
 
 
 def _require_settings_table(conn) -> None:
@@ -230,9 +287,14 @@ def _require_settings_table(conn) -> None:
 # ---------------------------------------------------------------------- endpoint
 @router.get("/settings", response_model=schemas.SystemSettings)
 def get_settings(request: Request, conn: Conn, _: Admin) -> dict[str, Any]:
-    return {"settings_available": settings_store.available(conn),
-            "crawler": _crawler_settings(_crawler_base(request)),
-            "rag_sync": _rag_block(request, conn), "event_worker": _worker_block(conn)}
+    runner = pipeline_runner.get_runner(request.app)
+    return {
+        "settings_available": settings_store.available(conn),
+        "crawler": _crawler_settings(_crawler_base(request)),
+        "rag_sync": _rag_block(request, conn),
+        "event_worker": _worker_block(request, conn),
+        "pipeline_chain": runner.chain_snapshot(),
+    }
 
 
 @router.put("/settings/rag-sync", response_model=schemas.RagSyncBlock)
@@ -246,10 +308,10 @@ def put_rag_sync(body: RS.RagSyncSettings, request: Request, conn: Conn, actor: 
 
 
 @router.put("/settings/event-worker", response_model=schemas.EventWorkerBlock)
-def put_event_worker(body: WS.EventWorkerSettings, conn: Conn, actor: Admin) -> dict[str, Any]:
+def put_event_worker(body: WS.EventWorkerSettings, request: Request, conn: Conn, actor: Admin) -> dict[str, Any]:
     _require_settings_table(conn)
     WS.save(conn, body, actor.user_id)
-    return _worker_block(conn)
+    return _worker_block(request, conn)
 
 
 @router.patch("/crawler/schedule", response_model=schemas.CrawlerSettings)
@@ -268,7 +330,7 @@ def patch_crawler_schedule(body: schemas.CrawlerScheduleBody, request: Request, 
 
 
 @router.post("/crawler/run", response_model=schemas.CrawlerRunAccepted, status_code=202)
-def run_crawler(body: schemas.CrawlerRunBody, request: Request, _: Admin) -> dict[str, Any]:
+def run_crawler(body: schemas.CrawlerRunBody, request: Request, actor: Admin) -> dict[str, Any]:
     base = _crawler_base(request)
     try:
         sources = body.sources
@@ -284,14 +346,52 @@ def run_crawler(body: schemas.CrawlerRunBody, request: Request, _: Admin) -> dic
     if status not in (200, 202) or not isinstance(job, dict):
         raise _crawler_error(status, job)
     srcs = [x for x in job.get("sources") or [] if isinstance(x, str)] if isinstance(job.get("sources"), list) else []
-    return {"id": _str_or_none(job.get("id")), "status": _str_or_none(job.get("status")), "sources": srcs,
-            "message": f"Đã bắt đầu cào {len(srcs)} báo. Bài mới vào Postgres khi từng báo cào xong."}
+    job_id = _str_or_none(job.get("id"))
+    if body.auto_pipeline:
+        pipeline_runner.get_runner(request.app).start_crawl_chain(
+            request.app,
+            job_id=job_id,
+            sources=srcs,
+            user_id=actor.user_id,
+            crawler_base=base,
+        )
+        msg = (f"Đã bắt đầu cào {len(srcs)} báo. Khi cào xong sẽ tự cập nhật dữ liệu, "
+               "chạy worker sự kiện (embed → gom cụm → đặt tên → xu hướng) và làm mới trang.")
+    else:
+        msg = f"Đã bắt đầu cào {len(srcs)} báo. Bài mới vào Postgres khi từng báo cào xong."
+    return {
+        "id": job_id,
+        "status": _str_or_none(job.get("status")),
+        "sources": srcs,
+        "auto_pipeline": body.auto_pipeline,
+        "message": msg,
+    }
+
+
+@router.post("/event-worker/run", response_model=schemas.WorkerRunAccepted, status_code=202)
+def run_event_worker(request: Request, conn: Conn, actor: Admin,
+                     body: schemas.WorkerRunBody | None = None) -> dict[str, Any]:
+    steps = list(body.steps) if (body and body.steps) else None
+    return pipeline_runner.get_runner(request.app).trigger_worker(
+        request.app, conn, steps=steps, user_id=actor.user_id,
+    )
 
 
 @router.post("/rag-sync/run", response_model=schemas.RagSyncRunAccepted, status_code=202)
-def run_rag_sync(request: Request, _: Admin) -> dict[str, Any]:
+def run_rag_sync(request: Request, _: Admin, body: schemas.RagSyncRunBody | None = None) -> dict[str, Any]:
     if RS.state_snapshot()["running"]:
         return {"status": "already_running", "message": "Đang có một lượt đồng bộ RAG chạy; đợi lượt đó xong."}
-    _scheduler(request).trigger_now()
-    return {"status": "accepted",
-            "message": "Đã yêu cầu đồng bộ ngay. Bỏ qua chế độ hiện tại, nhưng vẫn kiểm RAM trống trước khi chạy."}
+    sched = _scheduler(request)
+    sync_scope = body.sync_scope if body else None
+    max_articles = body.max_articles if body else None
+    if sync_scope is not None or max_articles is not None:
+        sched.trigger_now(sync_scope=sync_scope, max_articles=max_articles)
+    else:
+        sched.trigger_now()
+    if sync_scope == "all_new":
+        msg = "Đã yêu cầu đồng bộ toàn bộ bài mới (không giới hạn lô). Vẫn kiểm RAM trống trước khi chạy."
+    elif max_articles is not None:
+        msg = f"Đã yêu cầu đồng bộ tối đa {max_articles} bài mới. Vẫn kiểm RAM trống trước khi chạy."
+    else:
+        msg = "Đã yêu cầu đồng bộ ngay. Bỏ qua chế độ hiện tại, nhưng vẫn kiểm RAM trống trước khi chạy."
+    return {"status": "accepted", "message": msg}

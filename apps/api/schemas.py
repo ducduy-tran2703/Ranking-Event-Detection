@@ -1073,6 +1073,7 @@ class CrawlerScheduleBody(BaseModel):
 class CrawlerRunBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sources: list[CrawlerSource] | None = Field(default=None, min_length=1, description="bỏ trống = theo lịch cào")
+    auto_pipeline: bool = Field(default=True, description="tự cập nhật dữ liệu & chạy worker sự kiện ngay sau khi cào xong")
 
 
 class CrawlerSettings(BaseModel):
@@ -1092,6 +1093,7 @@ class CrawlerRunAccepted(BaseModel):
     id: str | None
     status: str | None
     sources: list[str]
+    auto_pipeline: bool = False
     message: str
 
 
@@ -1144,6 +1146,22 @@ class EventWorkerBlock(BaseModel):
     yaml_interval_seconds: float = Field(description="chu kỳ trong configs/pipeline.yaml (dùng khi chưa lưu cài đặt)")
     worker_alive: bool | None = Field(None, description="có tiến trình worker đang giữ khoá trên DB này")
     last_run: SystemRun | None = None
+    running: bool = False
+    active_step: str | None = None
+    pending_embed: int = 0
+    recent_runs: list[SystemRun] = []
+    steps_status: list[LiveFlowWorkerStep] = []
+
+
+class PipelineChainStatus(BaseModel):
+    active: bool = False
+    stage: Literal["idle", "crawling", "refreshing", "worker", "reloading", "done", "failed"] = "idle"
+    job_id: str | None = None
+    started_at: datetime | None = None
+    updated_at: datetime | None = None
+    finished_at: datetime | None = None
+    message: str | None = None
+    error: str | None = None
 
 
 class SystemSettings(BaseModel):
@@ -1151,8 +1169,62 @@ class SystemSettings(BaseModel):
     crawler: CrawlerSettings
     rag_sync: RagSyncBlock
     event_worker: EventWorkerBlock
+    pipeline_chain: PipelineChainStatus = Field(default_factory=PipelineChainStatus)
+
+
+class RagSyncRunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sync_scope: Literal["batch", "all_new"] | None = None
+    max_articles: int | None = Field(default=None, ge=10, le=1000)
 
 
 class RagSyncRunAccepted(BaseModel):
     status: Literal["accepted", "already_running"]
     message: str
+
+
+WorkerStepName = Literal["embed", "recluster", "name", "trend"]
+
+
+class WorkerRunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    steps: list[WorkerStepName] | None = Field(
+        default=None, min_length=1, description="bỏ trống = chạy toàn bộ 4 bước + đóng sự kiện cũ",
+    )
+
+
+class WorkerRunAccepted(BaseModel):
+    status: Literal["accepted", "already_running", "queued_for_worker"]
+    steps: list[str]
+    mode: Literal["worker_loop", "background"]
+    message: str
+
+
+# ---------------------------------------------------------------------- thông tin mô hình hệ thống (/api/models/info)
+class ModelParam(BaseModel):
+    key: str
+    label: str
+    value: str
+
+
+class ModelCardInfo(BaseModel):
+    id: str
+    group: Literal["event_pipeline", "rag_pipeline"]
+    name: str
+    role: str
+    model_name: str
+    version: str
+    runtime: str
+    status: Literal["active", "ready", "missing_local", "remote", "formula"]
+    config_file: str
+    artifact_path: str | None = None
+    params: list[ModelParam] = []
+    metrics: list[ModelParam] = []
+    note: str | None = None
+
+
+class SystemModelsInfo(BaseModel):
+    generated_at: datetime
+    db_connected: bool
+    models: list[ModelCardInfo]
+    alternatives: list[ModelParam] = []

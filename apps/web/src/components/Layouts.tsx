@@ -27,7 +27,7 @@ function Footer() {
         {isAdmin && (
           <>
             <span>Tên sự kiện sinh tự động bởi ViT5</span>
-            <Link to="/admin/du-lieu/mo-hinh">Về các mô hình</Link>
+            <Link to="/admin/mo-hinh">Về các mô hình</Link>
           </>
         )}
       </div>
@@ -170,10 +170,10 @@ export function AdminOnly() {
   return <RequireAuth role="admin"><Outlet /></RequireAuth>;
 }
 
-/** /admin: admin → Thu thập; editor → Báo sai (tab duy nhất của editor). */
+/** /admin: admin → Hệ thống; editor → Báo sai (tab duy nhất của editor). */
 export function AdminIndex() {
   const { data: user } = useCurrentUser();
-  return <Navigate to={user?.role === "admin" ? "/admin/thu-thap" : "/admin/bao-sai"} replace />;
+  return <Navigate to={user?.role === "admin" ? "/admin/he-thong" : "/admin/bao-sai"} replace />;
 }
 
 /** Thông báo ngắn ở đáy màn hình (role=status), tự tắt sau 2,5 giây. */
