@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
   Bat / tat / xem trang thai toan bo he thong EventRank tren Windows (tuong duong `make up|down|status` tren WSL/Linux).
@@ -320,6 +320,13 @@ function Start-QdrantService {
     Write-Warn "Qdrant chua san sang sau 60s, xem: docker compose -f infra/docker-compose.rag.yml logs"
 }
 
+function Get-UvRunFlag {
+    # Neu .venv da cai PyTorch CUDA (torch-*+cu*.dist-info), dung --no-sync de uv run khong ghi de ve torch+cpu theo pyproject.toml
+    $cudaDist = Get-ChildItem -Path (Join-Path $Root ".venv\Lib\site-packages") -Directory -Filter "torch-*+cu*.dist-info" -ErrorAction SilentlyContinue
+    if ($cudaDist) { return "--no-sync" }
+    return "--group embed"
+}
+
 function Start-CrawlerService {
     Write-Step "Crawler 8 bao"
     if (-not $UseCrawler) {
@@ -330,7 +337,8 @@ function Start-CrawlerService {
         Write-Warn "bo qua: .env thieu CRAWLER_USER_AGENT (xem .env.example)"
         return
     }
-    $cmd = "set CRAWLER_DB_SINK=1&& uv run --env-file .env --group embed uvicorn api.main:app --host 127.0.0.1 --port 8002 --workers 1"
+    $uvFlag = Get-UvRunFlag
+    $cmd = "set CRAWLER_DB_SINK=1&& uv run --env-file .env $uvFlag uvicorn api.main:app --host 127.0.0.1 --port 8002 --workers 1"
     if (-not (Start-BgService "crawler" $cmd)) { return }
     if (-not (Wait-HttpReady "crawler" "http://127.0.0.1:8002/health" 90)) { return }
     Start-Sleep -Seconds 2
@@ -348,7 +356,11 @@ function Start-CrawlerService {
 
 function Start-ApiService {
     Write-Step "API backend"
-    $cmd = "uv run --group embed uvicorn apps.api.main:app --host 127.0.0.1 --port $ApiPort --reload --reload-dir src --reload-dir apps/api"
+    $uvFlag = Get-UvRunFlag
+    if ($uvFlag -eq "--no-sync") {
+        Write-Ok "Phat hien PyTorch CUDA trong .venv -> dung --no-sync de giu GPU"
+    }
+    $cmd = "uv run $uvFlag uvicorn apps.api.main:app --host 127.0.0.1 --port $ApiPort --reload --reload-dir src --reload-dir apps/api"
     if (Start-BgService "api" $cmd) {
         # /api/health chi tra loi khi API da nap xong; /api/trending tra 503 khi DB chua co su kien (may moi cai)
         if ((Wait-HttpReady "api" "http://127.0.0.1:$ApiPort/api/health" 240) -and
@@ -383,7 +395,8 @@ function Start-WorkerService {
         Write-Warn "bo qua: RAM trong $free MB < $WorkerMinFreeMB MB (1 vong worker can ~2.2 GB). Dung -ForceWorker de ep bat."
         return
     }
-    $cmd = "uv run --group embed --with pyvi python -m eventrank.serving.worker --loop"
+    $uvFlag = Get-UvRunFlag
+    $cmd = "uv run $uvFlag --with pyvi python -m eventrank.serving.worker --loop"
     [void](Start-BgService "worker" $cmd)
 }
 
