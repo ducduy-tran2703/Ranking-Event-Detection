@@ -1,0 +1,4 @@
+# Dữ liệu cục bộ, kết quả chạy và công cụ nhị phân cho pipeline train NER (không commit)
+data/
+results/
+tools/
